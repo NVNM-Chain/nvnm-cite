@@ -65,7 +65,7 @@ class RegistryManifest:
         while True:
             raw = rpc.eth_call(
                 pc.PRECOMPILE_ADDRESS,
-                pc.build_registries_query(offset=offset, limit=200),
+                pc.build_registries_query(offset=offset),
             )
             rows, _ = pc.decode_registries_result(raw)
             if not rows:
@@ -74,8 +74,6 @@ class RegistryManifest:
                 if reg.creator == self.creator:
                     on_chain[reg.id] = reg.name
             offset += len(rows)
-            if len(rows) < 200:
-                break
         pinned = self.names
         added = {
             rid: name

@@ -12,6 +12,8 @@ from nvnm_cite.chain.registrymap import (
     scan_first_citations,
 )
 from nvnm_cite.chain.rpc import RpcError
+from nvnm_cite.receipts.chainio import ChainReader
+from nvnm_cite.webapp.service import ChainGateway
 
 ADMIN = "nvnm14a3em3mr9mvta9ccgk80wn0dxgzt5lkt2r8trx"
 
@@ -41,6 +43,7 @@ class _FakeRpc:
 
     def __init__(self, rows):
         self._rows = rows
+        self.limits: list[int] = []
 
     def eth_call(self, to, data, block="latest"):
         # decode the offset out of the query to serve the right page
@@ -49,6 +52,7 @@ class _FakeRpc:
 
         _, page = abi.decode_values(args_entries, data[4:])
         offset, limit = page[1], page[2]
+        self.limits.append(limit)
         rows = self._rows[offset : offset + limit]
         as_lists = [
             [r.id, r.name, r.description, r.creator, r.created_at, r.metadata]
@@ -94,6 +98,23 @@ def test_diff_against_chain_detects_drift():
     assert diff["renamed"] == {737: {"pinned": "us-scotus", "chain": "us-renamed"}}
     assert diff["missing"] == {738: "us-ca11"}
     assert diff["added"] == {740: "us-ca11"}
+
+
+@pytest.mark.parametrize(
+    "enumerate_registries",
+    [
+        lambda rpc: _manifest({"us-scotus": 737}).diff_against_chain(rpc),
+        lambda rpc: ChainReader(lambda: rpc).all_registries(),
+        lambda rpc: ChainGateway(lambda: rpc).all_registries(),
+    ],
+    ids=["manifest-diff", "receipts-reader", "webapp-gateway"],
+)
+def test_enumeration_pages_fit_the_eth_call_gas_cap(enumerate_registries):
+    """A row at the contract's field limits costs 351,260 gas to read; stock reth caps a call at 50M."""
+    rpc = _FakeRpc([_reg(n, f"r{n}") for n in range(1, 251)])
+    enumerate_registries(rpc)
+    assert len(rpc.limits) == 4  # 100 + 100 + 50, then the empty page that ends it
+    assert all(limit * 351_260 < 50_000_000 for limit in rpc.limits)
 
 
 def _cite(registry_id=82, **overrides) -> pc.Record:

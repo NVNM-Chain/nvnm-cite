@@ -49,15 +49,13 @@ def enumerate_registries(rpc: EvmRpc) -> list[pc.Registry]:
     offset = 0
     while True:
         raw = rpc.eth_call(
-            pc.PRECOMPILE_ADDRESS, pc.build_registries_query(offset=offset, limit=200)
+            pc.PRECOMPILE_ADDRESS, pc.build_registries_query(offset=offset)
         )
         rows, _ = pc.decode_registries_result(raw)
         if not rows:
             break
         out.extend(rows)
         offset += len(rows)
-        if len(rows) < 200:
-            break
     return out
 
 

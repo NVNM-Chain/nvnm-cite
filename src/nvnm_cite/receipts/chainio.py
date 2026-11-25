@@ -52,7 +52,7 @@ class ChainReader:
         while True:
             raw = rpc.eth_call(
                 pc.PRECOMPILE_ADDRESS,
-                pc.build_registries_query(offset=offset, limit=200),
+                pc.build_registries_query(offset=offset),
             )
             rows, _ = pc.decode_registries_result(raw)
             if not rows:
@@ -67,8 +67,6 @@ class ChainReader:
                     }
                 )
             offset += len(rows)
-            if len(rows) < 200:
-                break
         return out
 
     def registries_by_creator(self, creator: str) -> list[dict]:
