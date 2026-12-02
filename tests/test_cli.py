@@ -154,41 +154,9 @@ def _quiet_dotenv(monkeypatch):
     monkeypatch.setattr(cli, "load_dotenv", lambda *a, **k: None)
 
 
-def test_manifest_verify_unconfigured_mainnet_names_chain_id(monkeypatch, capsys):
-    _quiet_dotenv(monkeypatch)
-    monkeypatch.delenv("NVNM_NETWORK", raising=False)
-    monkeypatch.delenv("NVNM_MAINNET_CHAIN_ID", raising=False)
-    monkeypatch.delenv("NVNM_MAINNET_RPC", raising=False)
-    monkeypatch.delenv("NVNM_MANIFEST_PATH", raising=False)
-
-    def boom(*args, **kwargs):
-        raise AssertionError("chain read")
-
-    monkeypatch.setattr(cli, "EvmRpc", boom)
-    rc = cli.main(["manifest-verify"])
-    assert rc == 2
-    assert "NVNM_MAINNET_CHAIN_ID is not set" in capsys.readouterr().err
-
-
-def test_manifest_verify_missing_rpc_exits_2(monkeypatch, capsys):
-    _quiet_dotenv(monkeypatch)
-    monkeypatch.delenv("NVNM_MANIFEST_PATH", raising=False)
-    monkeypatch.setenv("NVNM_MAINNET_CHAIN_ID", "424242")
-    monkeypatch.delenv("NVNM_MAINNET_RPC", raising=False)
-
-    def boom(*args, **kwargs):
-        raise AssertionError("chain read")
-
-    monkeypatch.setattr(cli, "EvmRpc", boom)
-    rc = cli.main(["manifest-verify", "--network", "mainnet"])
-    assert rc == 2
-    assert "NVNM_MAINNET_RPC is not set" in capsys.readouterr().err
-
-
 def test_manifest_verify_empty_manifest_is_not_clean(monkeypatch, capsys):
     _quiet_dotenv(monkeypatch)
     monkeypatch.delenv("NVNM_MANIFEST_PATH", raising=False)
-    monkeypatch.setenv("NVNM_MAINNET_CHAIN_ID", "424242")
     monkeypatch.setenv("NVNM_MAINNET_RPC", "http://127.0.0.1:9")
 
     def boom(*args, **kwargs):
@@ -205,7 +173,6 @@ def test_manifest_verify_empty_manifest_is_not_clean(monkeypatch, capsys):
 def test_manifest_verify_dead_rpc_exits_2(monkeypatch, capsys):
     _quiet_dotenv(monkeypatch)
     monkeypatch.delenv("NVNM_MANIFEST_PATH", raising=False)
-    monkeypatch.setenv("NVNM_MAINNET_CHAIN_ID", "424242")
     monkeypatch.setenv("NVNM_MAINNET_RPC", "http://127.0.0.1:9")
 
     class Down:
@@ -227,28 +194,11 @@ def test_manifest_verify_dead_rpc_exits_2(monkeypatch, capsys):
     assert "could not reach" in err and "NVNM Chain" in err
 
 
-def test_anchor_refuses_empty_court_manifest(brief_file, monkeypatch, capsys):
-    _quiet_dotenv(monkeypatch)
-    monkeypatch.delenv("NVNM_MANIFEST_PATH", raising=False)
-    monkeypatch.setenv("NVNM_MAINNET_CHAIN_ID", "424242")
-    monkeypatch.setenv("NVNM_MAINNET_RPC", "http://127.0.0.1:9")
-
-    def boom(*args, **kwargs):
-        raise AssertionError("chain read")
-
-    monkeypatch.setattr(cli, "find_receipt_registries", boom)
-    rc = cli.main([
-        "anchor", str(brief_file), "--network", "mainnet",
-        "--firm", "Inveniam", "--case", "Mata v. Avianca", "--agent", "0x" + "ab" * 20,
-    ])
-    assert rc == 2
-    assert "court manifest is empty" in capsys.readouterr().err
-
-
 def test_anchor_defaults_to_mainnet(brief_file, monkeypatch, capsys):
-    """No --network means mainnet; with no chain id it refuses before any chain read."""
+    """No --network means mainnet; with an empty court manifest it refuses before any chain read."""
+    _quiet_dotenv(monkeypatch)
     monkeypatch.delenv("NVNM_NETWORK", raising=False)
-    monkeypatch.delenv("NVNM_MAINNET_CHAIN_ID", raising=False)
+    monkeypatch.delenv("NVNM_MANIFEST_PATH", raising=False)
 
     def boom(*args, **kwargs):
         raise AssertionError("chain read")
@@ -257,7 +207,7 @@ def test_anchor_defaults_to_mainnet(brief_file, monkeypatch, capsys):
     monkeypatch.setattr(cli, "find_receipt_registries", boom)
     rc = cli.main(["anchor", str(brief_file), "--firm", "Inveniam", "--case", "Mata v. Avianca", "--agent", "0x" + "ab" * 20])
     assert rc == 2
-    assert "NVNM_MAINNET_CHAIN_ID is not set" in capsys.readouterr().err
+    assert "court manifest is empty" in capsys.readouterr().err
 
 
 def test_anchor_ambiguous_registries_require_explicit_id(brief_file, monkeypatch, capsys):

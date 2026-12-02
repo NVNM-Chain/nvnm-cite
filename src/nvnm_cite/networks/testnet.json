@@ -4,7 +4,7 @@
   "network_name": "nvnm-next-testnet-1",
   "rpc_default": "https://rpc.nvnm.testnet.nvnmchain.io",
   "rpc_env": "NVNM_TESTNET_RPC",
-  "explorer": "https://explorer.nvnm.testnet.nvnmchain.io",
+  "explorer": "https://scan.nvnm.testnet.nvnmchain.io",
   "gas_token": "nUSD",
   "label": "NVNM Chain testnet (nvnm-next-testnet-1)",
   "key_env": "NVNM_TESTNET_KEY",
