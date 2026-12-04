@@ -14,26 +14,29 @@ import pytest
 from nvnm_cite.chain import precompile as pc
 from nvnm_cite.chain.registrymap import load_manifest
 from nvnm_cite.chain.rpc import EvmRpc
-from nvnm_cite.config import TESTNET, load_dotenv
+from nvnm_cite.config import get_network, load_dotenv
 from nvnm_cite.verifier.check import check_document
 from nvnm_cite.verifier.resolver import ChainResolver
 
-# Coverage for the live run: the pinned L1 TESTNET manifest (all 2,114 court
+# Coverage for the live run: the pinned L1 testnet manifest (all 2,114 court
 # registries, us-scotus=82 / us-ca11=71), id-keyed reads under anchoring v1.2.0.
-REGISTRY_IDS = load_manifest("testnet").all_registries()
 
 
 @pytest.fixture(scope="module")
-def rpc_url() -> str:
+def live():
     load_dotenv()
-    url = TESTNET.rpc_url()
+    try:
+        network = get_network("testnet")
+    except ValueError as exc:
+        pytest.skip(str(exc))
+    url = network.rpc_url()
     try:
         chain_id = EvmRpc(url, timeout=8).chain_id()
     except Exception as exc:  # offline / RPC down: skip, do not fail
         pytest.skip(f"NVNM testnet RPC unreachable: {exc}")
-    if chain_id != TESTNET.chain_id:
-        pytest.skip(f"unexpected chain id {chain_id} (wanted {TESTNET.chain_id})")
-    return url
+    if chain_id != 787223 or network.chain_id != 787223:
+        pytest.skip(f"unexpected chain id {chain_id} (wanted 787223)")
+    return url, load_manifest("testnet").all_registries()
 
 
 # Real first-page SCOTUS cites loaded in tranche 1 (us-scotus), a real-but-
@@ -49,13 +52,14 @@ And a court-less reporter cite, Foo v. Bar, 12 F.3d 34, ends it.
 """
 
 
-def test_live_check_exercises_all_statuses(rpc_url: str):
+def test_live_check_exercises_all_statuses(live):
+    rpc_url, registry_ids = live
     resolver = ChainResolver(lambda: EvmRpc(rpc_url))
     report = check_document(
         data=LIVE_BRIEF.encode(),
         filename="synthetic.txt",
         resolver=resolver,
-        registry_ids=REGISTRY_IDS,
+        registry_ids=registry_ids,
     )
     by = {c["canonical"] or c["as_written"]: c for c in report["citations"]}
 

@@ -1,10 +1,5 @@
 {
   "key": "devnet",
-  "chain_id": 787222,
-  "network_name": "nvnm-next-devnet-1",
-  "rpc_default": "https://rpc.nvnm.canary.mantrachain.dev",
-  "rpc_env": "NVNM_DEVNET_RPC",
-  "explorer": "https://explorer.nvnm.canary.mantrachain.dev",
   "gas_token": "nUSD",
   "label": "NVNM Chain devnet (nvnm-next-devnet-1)",
   "key_env": "NVNM_DEVNET_KEY",

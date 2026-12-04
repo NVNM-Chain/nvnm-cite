@@ -16,20 +16,19 @@ What this is NOT: it never asserts a case supports a proposition, and it never a
 
 ## Chain constants
 
-Network identity is a profile in `src/nvnm_cite/networks/`. Testnet and devnet pin chain id, RPC, explorer, and network name in the JSON. Mainnet leaves those four empty; `NVNM_MAINNET_CHAIN_ID`, `NVNM_MAINNET_RPC`, `NVNM_MAINNET_EXPLORER`, and `NVNM_MAINNET_NETWORK_NAME` fill them when set, and the process still starts when they are unset. An env var does not replace a value the JSON already has. `rpc_url()` still prefers the profile's RPC env for the server's call. `get_network()` resolves an explicit argument, then `NVNM_NETWORK`, then mainnet. One process uses that profile for reads and writes. Adding a network is a new profile JSON plus `src/nvnm_cite/chain/registry_manifest_<key>.json`, built by `scripts/build_registry_manifest.py` (it resolves the profile before that manifest exists). A manifest that lists registries must agree with the profile on network key and `chain_id`, or load fails. An empty manifest does not pin a chain id. `NVNM_MANIFEST_PATH` is read only when the packaged manifest lists no registries. Signing reads only the env var named by the profile's `key_env` (`NVNM_MAINNET_KEY` for mainnet). Never print keys.
+Network identity is a profile in `src/nvnm_cite/networks/` plus four required environment variables: `NVNM_CHAIN_ID`, `NVNM_NETWORK_NAME`, `NVNM_RPC_URL`, and `NVNM_EXPLORER`. The profile JSON holds `key`, `gas_token`, `label`, `key_env`, `creator`, `fee_token`, and `fee_token_decimals`. The process refuses to start if any of the four is missing or invalid, if a populated manifest's `chain_id` disagrees with `NVNM_CHAIN_ID`, or, for the web server, if a live `eth_chainId` fails or disagrees. `GET /api/status` returns HTTP 200 when a later probe fails. `get_network()` resolves an explicit argument, then `NVNM_NETWORK`, then mainnet. One process uses that profile for reads and writes. `NVNM_RPC_URL` is both the server RPC and the wallet `public_rpc`. Adding a network is a new profile JSON plus `src/nvnm_cite/chain/registry_manifest_<key>.json`, built by `scripts/build_registry_manifest.py` (it resolves the profile before that manifest exists). A manifest that lists registries must agree with `NVNM_CHAIN_ID` and with the profile on network key and creator, or load fails. An empty manifest does not pin a chain id. `NVNM_MANIFEST_PATH` is read only when the packaged manifest lists no registries. Signing reads only the env var named by the profile's `key_env` (`NVNM_MAINNET_KEY` for mainnet). Never print keys.
 
-| Item | testnet (`NVNM_NETWORK=testnet`) | devnet (`--network devnet` or `NVNM_NETWORK=devnet`) |
-|---|---|---|
-| EVM chain ID | 787223 | 787222 |
-| Network name (`network_name`) | nvnm-next-testnet-1 | nvnm-next-devnet-1 |
-| EVM RPC | https://rpc.nvnm.testnet.nvnmchain.io | https://rpc.nvnm.canary.mantrachain.dev |
-| RPC override env | `NVNM_TESTNET_RPC` | `NVNM_DEVNET_RPC` |
-| Signing key env | `NVNM_TESTNET_KEY` | `NVNM_DEVNET_KEY` |
-| Explorer | https://explorer.nvnm.testnet.nvnmchain.io | https://explorer.nvnm.canary.mantrachain.dev |
-| Gas token | nUSD | nUSD |
-| Fee token | `0x20C0000000000000000000000000000000000000` (6 decimals) | same |
+| Item | mainnet (default) | testnet (`NVNM_NETWORK=testnet`) | devnet (`--network devnet` or `NVNM_NETWORK=devnet`) |
+|---|---|---|---|
+| EVM chain ID | 7872 | 787223 | 787222 |
+| Network name (`network_name`) | nvnm-next-mainnet-1 | nvnm-next-testnet-1 | nvnm-next-devnet-1 |
+| EVM RPC | https://rpc.nvnm.mainnet.nvnmchain.io | https://rpc.nvnm.testnet.nvnmchain.io | https://rpc.nvnm.canary.mantrachain.dev |
+| Signing key env | `NVNM_MAINNET_KEY` | `NVNM_TESTNET_KEY` | `NVNM_DEVNET_KEY` |
+| Explorer | https://scan.nvnm.mainnet.nvnmchain.io | https://scan.nvnm.testnet.nvnmchain.io | https://explorer.nvnm.canary.mantrachain.dev |
+| Gas token | nUSD | nUSD | nUSD |
+| Fee token | `0x20C0000000000000000000000000000000000000` (6 decimals) | same | same |
 
-Profile values are copied from the previous in-code constants (docs.nvnmchain.io "Network Details", checked against `eth_chainId` 2026-11-10). A profile's RPC override env replaces `rpc_default`.
+Operators set the four env vars from the table above (`eth_chainId` checked 2026-12-04; `https://scan.nvnm.mainnet.nvnmchain.io` redirects to `https://nvnmscan.io/`). The mainnet court manifest is empty.
 
 Protocol, shared by every profile. A network that moves any of these is a client change, not a new profile file:
 

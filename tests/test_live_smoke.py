@@ -7,6 +7,9 @@ default suite stays offline-green:
     NVNM_LIVE_SMOKE=1 uv run pytest tests/test_live_smoke.py
 
 NVNM_SMOKE_NETWORK selects a profile. Unset, the checks run against testnet.
+``NVNM_CHAIN_ID`` must be that profile's chain id (787223 for testnet,
+787222 for devnet) or manifest load fails. The four identity variables
+default to testnet when unset (see tests/conftest.py).
 """
 
 from __future__ import annotations
@@ -25,18 +28,26 @@ pytestmark = pytest.mark.skipif(
     reason="live smoke is opt-in: set NVNM_LIVE_SMOKE=1",
 )
 
-NETWORK = get_network(os.environ.get("NVNM_SMOKE_NETWORK") or "testnet")
-MANIFEST = load_manifest(NETWORK.key)
+try:
+    NETWORK = get_network(os.environ.get("NVNM_SMOKE_NETWORK") or "testnet")
+    MANIFEST = load_manifest(NETWORK.key)
+    _LOAD_ERROR = None
+except ValueError as exc:
+    NETWORK = None
+    MANIFEST = None
+    _LOAD_ERROR = str(exc)
 
 
 @pytest.fixture(scope="module")
 def rpc() -> EvmRpc:
+    if _LOAD_ERROR:
+        pytest.fail(_LOAD_ERROR)
     client = EvmRpc(NETWORK.rpc_url(), timeout=20)
     try:
         chain_id = client.chain_id()
     except Exception as exc:
         pytest.skip(f"{NETWORK.key} RPC unreachable: {exc}")
-    assert chain_id == NETWORK.chain_id, f"RPC serves chain {chain_id}, not {NETWORK.key}"
+    assert chain_id == NETWORK.chain_id, f"RPC serves chain {chain_id}, not {NETWORK.chain_id}"
     return client
 
 

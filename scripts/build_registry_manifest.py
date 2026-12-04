@@ -39,9 +39,9 @@ def court_names() -> set[str]:
     """Names to pin: the local export when present, else the testnet manifest."""
     if EXPORT_REGISTRIES.exists():
         return {entry["name"] for entry in json.loads(EXPORT_REGISTRIES.read_text())}
-    from nvnm_cite.chain.registrymap import load_manifest
+    from nvnm_cite.chain.registrymap import _load_pinned
 
-    return set(load_manifest("testnet").ids)
+    return set(_load_pinned("testnet").ids)
 
 
 def enumerate_registries(rpc: EvmRpc) -> list[pc.Registry]:
@@ -82,14 +82,12 @@ def main() -> int:
     ap.add_argument("--rpc", help="override the network's default RPC URL")
     args = ap.parse_args()
 
-    network = config.resolve_profile(args.network)
-    if network.chain_id is None:
-        print(f"FATAL: {network.profile_env('CHAIN_ID')} is not set", file=sys.stderr)
+    try:
+        network = config.resolve_profile(args.network)
+    except ValueError as exc:
+        print(f"FATAL: {exc}", file=sys.stderr)
         return 1
     rpc_url = args.rpc or network.rpc_url()
-    if not rpc_url:
-        print(f"FATAL: {network.rpc_env} is not set", file=sys.stderr)
-        return 1
     rpc = EvmRpc(
         rpc_url,
         timeout=30,

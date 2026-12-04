@@ -11,10 +11,11 @@ import pytest
 
 import nvnm_cite.loader.bulk_load as bl
 from nvnm_cite.chain.rpc import RpcError
-from nvnm_cite.config import TESTNET, TESTNET_CHAIN_ID
+from nvnm_cite.config import TESTNET
 from nvnm_cite.loader.bulk_load import open_state, prepare, recover_submitted, run_load
 
 TEST_KEY = 0xA11CE  # throwaway scalar; never a funded key
+CHAIN_ID = 787223
 
 CORPUS_SCHEMA = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -120,7 +121,7 @@ class FakeRpc:
         self.balance_calls: list[tuple[str, bytes]] = []
 
     def chain_id(self) -> int:
-        return TESTNET_CHAIN_ID
+        return CHAIN_ID
 
     def get_transaction_count(self, _address: str, _tag: str = "pending") -> int:
         # Instant inclusion: latest == pending == base + everything sent.
@@ -181,7 +182,7 @@ def test_run_load_confirms_all_with_sequential_nonces(tmp_path: Path) -> None:
         db=db,
         rpc=rpc,
         key=TEST_KEY,
-        chain_id=TESTNET_CHAIN_ID,
+        chain_id=CHAIN_ID,
         registry_ids={"us-ca11": 738},
         depth=5,
         log=lambda s: None,
@@ -207,7 +208,7 @@ def test_run_load_max_records_probe_stops_cleanly(tmp_path: Path) -> None:
         db=db,
         rpc=FakeRpc(),
         key=TEST_KEY,
-        chain_id=TESTNET_CHAIN_ID,
+        chain_id=CHAIN_ID,
         registry_ids={"us-ca11": 738},
         depth=5,
         log=lambda s: None,
@@ -288,7 +289,7 @@ def test_run_load_halts_when_inflight_fees_exceed_balance(tmp_path: Path) -> Non
         db=db,
         rpc=rpc,
         key=TEST_KEY,
-        chain_id=TESTNET_CHAIN_ID,
+        chain_id=CHAIN_ID,
         registry_ids={"us-ca11": 738},
         depth=10,
         log=lambda s: None,
@@ -307,7 +308,7 @@ def test_run_load_confirms_when_balance_equals_fees(tmp_path: Path) -> None:
         db=db,
         rpc=FakeRpc(balance=_ROW_FEE * 4),
         key=TEST_KEY,
-        chain_id=TESTNET_CHAIN_ID,
+        chain_id=CHAIN_ID,
         registry_ids={"us-ca11": 738},
         depth=4,
         log=lambda s: None,

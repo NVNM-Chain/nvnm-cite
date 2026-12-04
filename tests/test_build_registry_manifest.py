@@ -58,7 +58,7 @@ def _record_row(record: pc.Record) -> list:
     ]
 
 
-_CHAIN = _rpc(hex(config.TESTNET.chain_id))
+_CHAIN = _rpc(hex(787223))
 _BLOCK = _rpc("0x10")
 _REGISTRIES = _rpc(
     _page(
@@ -89,6 +89,10 @@ class _Response:
 def _run(monkeypatch, tmp_path, steps):
     monkeypatch.setattr(builder, "REPO", tmp_path)
     monkeypatch.setattr(builder, "court_names", lambda: {"us-scotus"})
+    monkeypatch.setenv("NVNM_CHAIN_ID", "787223")
+    monkeypatch.setenv("NVNM_NETWORK_NAME", "nvnm-next-testnet-1")
+    monkeypatch.setenv("NVNM_RPC_URL", "https://rpc.example")
+    monkeypatch.setenv("NVNM_EXPLORER", "https://scan.example")
     monkeypatch.setattr(
         sys,
         "argv",
@@ -137,3 +141,11 @@ def test_bad_citation_shape_refuses_to_write(monkeypatch, tmp_path, capsys):
     assert rc == 1
     assert "checksumAlgo" in err
     assert not path.exists()
+
+
+def test_court_names_fallback_ignores_active_chain_id(monkeypatch, tmp_path):
+    monkeypatch.setattr(builder, "EXPORT_REGISTRIES", tmp_path / "missing.json")
+    monkeypatch.setenv("NVNM_CHAIN_ID", "7872")
+    names = builder.court_names()
+    assert "us-scotus" in names
+    assert len(names) >= 2114
