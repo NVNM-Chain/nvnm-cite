@@ -1,10 +1,5 @@
 {
   "key": "mainnet",
-  "chain_id": 7872,
-  "network_name": "nvnm-next-mainnet-1",
-  "rpc_default": "https://rpc.nvnm.mainnet.nvnmchain.io",
-  "rpc_env": "NVNM_MAINNET_RPC",
-  "explorer": "https://scan.nvnm.mainnet.nvnmchain.io",
   "gas_token": "nUSD",
   "label": "NVNM Chain mainnet",
   "key_env": "NVNM_MAINNET_KEY",

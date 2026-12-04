@@ -8,8 +8,8 @@ read-only by scripts/build_registry_manifest.py from a creator-filtered
 enumeration of registries() cross-checked against the court-name list, and
 checked in beside the vendored ABI. Runtime resolution goes through the
 pinned map, never through a live name search; diff_against_chain() exists
-to DETECT drift, not to follow it silently. A manifest that lists registries is refused when its network key or chain
-id disagrees with its profile. An empty manifest does not pin a chain id.
+to DETECT drift, not to follow it silently. A manifest that lists registries is refused when its network key, creator, or chain
+id disagrees with the resolved profile (chain id is NVNM_CHAIN_ID). An empty manifest does not pin a chain id.
 
 Stdlib only, like the rest of chain/. The profile check imports config
 lazily so config can finish loading its JSON before this module runs.
@@ -184,15 +184,10 @@ def _agree(network: Any, manifest: RegistryManifest, filename: str) -> RegistryM
     if manifest.network != network.key:
         raise ValueError(f"manifest {filename} claims network {manifest.network!r}")
     if not manifest.ids:
-        # An empty map does not pin a chain id, so the identity env can be
-        # filled later without replacing this file.
+        # An empty map does not pin a chain id.
         return manifest
     from nvnm_cite import config
 
-    if network.chain_id is None:
-        raise ValueError(
-            f"{network.profile_env('CHAIN_ID')} is not set; the manifest lists registries"
-        )
     if manifest.chain_id is None:
         raise ValueError(f"manifest {filename} lists registries but has no chain_id")
     if manifest.creator != network.creator:
@@ -207,29 +202,30 @@ def _agree(network: Any, manifest: RegistryManifest, filename: str) -> RegistryM
 
 @lru_cache(maxsize=4)
 def _load_pinned(network_key: str) -> RegistryManifest:
-    filename, raw = _read_packaged(network_key)
-    from nvnm_cite import config
-
-    return _agree(config.resolve_profile(network_key), _parse(raw), filename)
+    """Parse the packaged file. Chain-id agreement is checked on every load."""
+    _, raw = _read_packaged(network_key)
+    return _parse(raw)
 
 
 def load_manifest(network_key: str) -> RegistryManifest:
     """Load the pinned manifest for a network profile.
 
     A packaged manifest that lists registries is cached and ignores
-    ``NVNM_MANIFEST_PATH``. A packaged manifest with no registries reads
-    that path when it is set, so a generated file can fill the hole
+    ``NVNM_MANIFEST_PATH``. Agreement with ``NVNM_CHAIN_ID`` is checked on
+    every load. A packaged manifest with no registries
+    reads that path when it is set, so a generated file can fill the hole
     without a new image.
     """
     from nvnm_cite import config
 
-    filename, raw = _read_packaged(network_key)
-    if _parse(raw).ids:
-        return _load_pinned(network_key)
+    filename = f"registry_manifest_{network_key}.json"
+    packaged = _load_pinned(network_key)
     network = config.resolve_profile(network_key)
+    if packaged.ids:
+        return _agree(network, packaged, filename)
     override = os.environ.get("NVNM_MANIFEST_PATH", "").strip()
     if not override:
-        return _agree(network, _parse(raw), filename)
+        return _agree(network, packaged, filename)
     path = Path(override)
     if not path.is_file():
         raise ValueError(f"NVNM_MANIFEST_PATH does not name a file: {override}")

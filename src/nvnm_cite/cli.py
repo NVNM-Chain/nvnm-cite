@@ -341,9 +341,6 @@ def cmd_anchor(args: argparse.Namespace) -> int:
 
     load_dotenv()
     network = get_network(args.network)
-    if network.chain_id is None:
-        print(f"error: {network.profile_env('CHAIN_ID')} is not set", file=sys.stderr)
-        return 2
     rpc_url = args.rpc or network.rpc_url()
     rpc_factory = lambda: EvmRpc(rpc_url)  # noqa: E731
     registry_ids = load_manifest(network.key).all_registries()
@@ -595,13 +592,7 @@ def cmd_manifest_verify(args: argparse.Namespace) -> int:
     load_dotenv()
     network = get_network(args.network)
     manifest = load_manifest(network.key)
-    if network.chain_id is None:
-        print(f"error: {network.profile_env('CHAIN_ID')} is not set", file=sys.stderr)
-        return 2
     rpc_url = args.rpc or network.rpc_url()
-    if not rpc_url:
-        print(f"error: {network.rpc_env} is not set", file=sys.stderr)
-        return 2
     if not manifest.ids:
         print(
             "error: court manifest is empty; refusing to audit an uninitialized manifest",

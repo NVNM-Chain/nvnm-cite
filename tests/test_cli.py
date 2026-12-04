@@ -157,7 +157,6 @@ def _quiet_dotenv(monkeypatch):
 def test_manifest_verify_empty_manifest_is_not_clean(monkeypatch, capsys):
     _quiet_dotenv(monkeypatch)
     monkeypatch.delenv("NVNM_MANIFEST_PATH", raising=False)
-    monkeypatch.setenv("NVNM_MAINNET_RPC", "http://127.0.0.1:9")
 
     def boom(*args, **kwargs):
         raise AssertionError("chain read")
@@ -173,7 +172,6 @@ def test_manifest_verify_empty_manifest_is_not_clean(monkeypatch, capsys):
 def test_manifest_verify_dead_rpc_exits_2(monkeypatch, capsys):
     _quiet_dotenv(monkeypatch)
     monkeypatch.delenv("NVNM_MANIFEST_PATH", raising=False)
-    monkeypatch.setenv("NVNM_MAINNET_RPC", "http://127.0.0.1:9")
 
     class Down:
         def __init__(self, url, **kwargs):

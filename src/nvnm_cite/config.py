@@ -3,23 +3,24 @@
 Values are loaded, never logged. Code in this package must not print
 private keys or token values; callers get parsed values only.
 
-Network identity is a JSON profile in ``nvnm_cite.networks``. ``get_network()``
-resolves an explicit argument, then ``NVNM_NETWORK``, then mainnet. A field
-the JSON leaves empty is filled from ``NVNM_<PROFILE>_<FIELD>``; a
-field the JSON sets is kept. ``rpc_url()`` still prefers ``rpc_env`` for the
-server's call when ``rpc_default`` is already set. A manifest that lists
-registries must name the same network and chain id. An empty manifest does
-not. Signing reads the env var named by ``key_env`` and never another
-profile's key.
+Network identity is a JSON profile in ``nvnm_cite.networks`` plus four
+required environment variables: ``NVNM_CHAIN_ID``, ``NVNM_NETWORK_NAME``,
+``NVNM_RPC_URL``, and ``NVNM_EXPLORER``. The JSON holds static profile
+metadata (gas token, creator, fee token, signing-key env). ``get_network()`` resolves
+an explicit argument, then ``NVNM_NETWORK``, then mainnet. A manifest that
+lists registries must name the same chain id. An empty manifest does not.
+``NVNM_RPC_URL`` is the server RPC and the URL given to wallets. Signing
+reads the env var named by ``key_env`` and never another profile's key.
 """
 
 from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
+from urllib.parse import urlparse
 
 from nvnm_cite.chain.signer import parse_private_key
 
@@ -27,11 +28,6 @@ DEFAULT_NETWORK = "mainnet"
 
 _PROFILE_FIELDS = (
     "key",
-    "chain_id",
-    "network_name",
-    "rpc_default",
-    "rpc_env",
-    "explorer",
     "gas_token",
     "label",
     "key_env",
@@ -42,13 +38,10 @@ _PROFILE_FIELDS = (
 
 
 @dataclass(frozen=True)
-class Network:
+class Profile:
+    """Static metadata from ``networks/<key>.json``."""
+
     key: str
-    chain_id: int | None
-    network_name: str
-    rpc_default: str
-    rpc_env: str  # env var that overrides rpc_default
-    explorer: str
     gas_token: str
     label: str
     key_env: str  # env var holding this profile's signing key
@@ -56,17 +49,28 @@ class Network:
     fee_token: str
     fee_token_decimals: int
 
+
+@dataclass(frozen=True)
+class Network:
+    key: str
+    chain_id: int
+    network_name: str
+    rpc: str
+    explorer: str
+    gas_token: str
+    label: str
+    key_env: str
+    creator: str
+    fee_token: str
+    fee_token_decimals: int
+
     def rpc_url(self) -> str:
-        return os.environ.get(self.rpc_env, self.rpc_default)
-
-    def profile_env(self, field: str) -> str:
-        """``NVNM_MAINNET_CHAIN_ID`` for key ``mainnet`` and field ``CHAIN_ID``."""
-        return f"NVNM_{self.key.upper()}_{field}"
+        return self.rpc
 
 
-def _load_profiles() -> dict[str, Network]:
+def _load_profiles() -> dict[str, Profile]:
     root = resources.files("nvnm_cite.networks")
-    found: dict[str, Network] = {}
+    found: dict[str, Profile] = {}
     for path in sorted(root.iterdir(), key=lambda item: item.name):
         if not path.name.endswith(".json"):
             continue
@@ -79,15 +83,8 @@ def _load_profiles() -> dict[str, Network]:
             raise ValueError(f"{path.name} declares key {key!r}")
         if key in found:
             raise ValueError(f"duplicate network profile {key!r}")
-        raw_chain = doc["chain_id"]
-        chain_id = None if raw_chain is None else int(raw_chain)
-        found[key] = Network(
+        found[key] = Profile(
             key=key,
-            chain_id=chain_id,
-            network_name=doc["network_name"],
-            rpc_default=doc["rpc_default"],
-            rpc_env=doc["rpc_env"],
-            explorer=doc["explorer"],
             gas_token=doc["gas_token"],
             label=doc["label"],
             key_env=doc["key_env"],
@@ -102,13 +99,9 @@ def _load_profiles() -> dict[str, Network]:
     return found
 
 
-NETWORKS: dict[str, Network] = _load_profiles()
+NETWORKS: dict[str, Profile] = _load_profiles()
 TESTNET = NETWORKS["testnet"]
 DEVNET = NETWORKS["devnet"]
-
-# Derived from the testnet profile. Callers that only need the chain id.
-TESTNET_CHAIN_ID = TESTNET.chain_id
-TESTNET_EXPLORER = TESTNET.explorer
 
 
 def network_choices() -> list[str]:
@@ -125,60 +118,71 @@ def match_manifest(network: Network, chain_id: int, manifest_network: str) -> No
         )
 
 
-def _fill_empty(network: Network) -> Network:
-    """Fill JSON fields that were left empty. A value in the file stays."""
-    updates: dict[str, object] = {}
-    if network.chain_id is None:
-        chain_env = network.profile_env("CHAIN_ID")
-        chain_raw = os.environ.get(chain_env, "").strip()
-        if chain_raw:
-            try:
-                chain_id = int(chain_raw, 10)
-            except ValueError as exc:
-                raise ValueError(f"{chain_env} must be a positive integer") from exc
-            if chain_id <= 0:
-                raise ValueError(f"{chain_env} must be a positive integer")
-            updates["chain_id"] = chain_id
-    if not network.rpc_default:
-        # rpc_default is what the wallet is told. Copy it only when the file
-        # had no public URL. A set rpc_default stays; rpc_url() still prefers rpc_env.
-        rpc = os.environ.get(network.rpc_env, "").strip()
-        if rpc:
-            updates["rpc_default"] = rpc
-    for field, attr in (("NETWORK_NAME", "network_name"), ("EXPLORER", "explorer")):
-        if getattr(network, attr):
-            continue
-        value = os.environ.get(network.profile_env(field), "").strip()
-        if value:
-            updates[attr] = value
-    if not updates:
-        return network
-    return replace(network, **updates)
+def _required_chain_id() -> int:
+    raw = os.environ.get("NVNM_CHAIN_ID", "").strip()
+    if not raw:
+        raise ValueError("NVNM_CHAIN_ID is not set")
+    try:
+        chain_id = int(raw, 10)
+    except ValueError as exc:
+        raise ValueError("NVNM_CHAIN_ID must be a positive integer") from exc
+    if chain_id <= 0:
+        raise ValueError("NVNM_CHAIN_ID must be a positive integer")
+    return chain_id
+
+
+def _required_text(name: str) -> str:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise ValueError(f"{name} is not set")
+    return value
+
+
+def _required_url(name: str) -> str:
+    value = _required_text(name)
+    parsed = urlparse(value)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError(f"{name} must be an http(s) URL")
+    return value
 
 
 def resolve_profile(name: str | None = None) -> Network:
-    """Resolve a profile without reading its manifest.
+    """Resolve a profile and the four required identity env vars.
 
     The manifest builder uses this so it can write the first manifest for a
-    new profile. Every other entry point uses ``get_network()``. Empty
-    profile fields are filled from env. Set fields are unchanged.
+    new profile. Every other entry point uses ``get_network()``. Missing or
+    invalid ``NVNM_CHAIN_ID``, ``NVNM_NETWORK_NAME``, ``NVNM_RPC_URL``, or
+    ``NVNM_EXPLORER`` raises ``ValueError``.
     """
     chosen = name or os.environ.get("NVNM_NETWORK") or DEFAULT_NETWORK
     try:
-        network = NETWORKS[chosen]
+        profile = NETWORKS[chosen]
     except KeyError:
         raise ValueError(
             f"unknown network {chosen!r}; expected one of {sorted(NETWORKS)}"
         ) from None
-    return _fill_empty(network)
+    return Network(
+        key=profile.key,
+        chain_id=_required_chain_id(),
+        network_name=_required_text("NVNM_NETWORK_NAME"),
+        rpc=_required_url("NVNM_RPC_URL"),
+        explorer=_required_url("NVNM_EXPLORER"),
+        gas_token=profile.gas_token,
+        label=profile.label,
+        key_env=profile.key_env,
+        creator=profile.creator,
+        fee_token=profile.fee_token,
+        fee_token_decimals=profile.fee_token_decimals,
+    )
 
 
 def get_network(name: str | None = None) -> Network:
     """Resolve a profile and load its manifest.
 
     Precedence: explicit arg, then ``NVNM_NETWORK``, then mainnet. A manifest
-    that lists registries must agree on network key and chain id. An empty
-    manifest loads either way.
+    that lists registries must agree on network key, creator, and chain id.
+    An empty manifest loads either way. The four identity env vars are
+    required in both cases.
     """
     network = resolve_profile(name)
     # Lazy import: registrymap checks the profile, so this module must finish
@@ -215,9 +219,6 @@ def signing_context(network: Network) -> tuple[int, int]:
     """The single gate for transaction signing: returns (private_key, chain_id).
 
     The key is the env var named by ``network.key_env``. A key set for
-    another profile is never read. A profile with no chain id refuses, so a
-    receipt is never signed for an unknown chain.
+    another profile is never read. ``chain_id`` is ``NVNM_CHAIN_ID``.
     """
-    if network.chain_id is None:
-        raise RuntimeError(f"{network.profile_env('CHAIN_ID')} is not set; refusing to sign")
     return _env_private_key(network.key_env), network.chain_id
