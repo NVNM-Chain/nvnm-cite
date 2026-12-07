@@ -39,7 +39,7 @@ from nvnm_cite.webapp.service import (
     decode_call,
 )
 
-NETWORK = get_network("testnet")
+NETWORK = get_network()
 
 
 class FakeResolver:

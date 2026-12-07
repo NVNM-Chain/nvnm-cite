@@ -52,15 +52,15 @@ from nvnm_cite.chain.precompile import (
 from nvnm_cite.chain.rpc import EvmRpc, RpcError
 from nvnm_cite.chain.secp256k1 import address_from_private_key
 from nvnm_cite.chain.signer import LegacyTransaction, sign_transaction
-from nvnm_cite.config import FEE_TOKEN, FEE_TOKEN_DECIMALS, get_network, load_dotenv, network_choices, signing_context
+from nvnm_cite.config import fee_token_config, get_network, load_dotenv, signing_context
 from nvnm_cite.loader.records import CaseRow, RecordError, render_record
 
 STUCK_SECONDS = 180.0  # account nonce not advancing -> re-send head at +25%
 DEFAULT_DEPTH = 50
 # The native balance is not the fee balance. A type-0 send debits
 # ceil(gas_limit * gas_price / 10**(18 - fee_token_decimals)) base units
-# (DECISIONS 2026-11-09): gas price is 18-decimal. The token address and
-# decimals come from config (FEE_TOKEN / FEE_TOKEN_DECIMALS).
+# (DECISIONS 2026-11-09): gas price is 18-decimal. Callers pass the address
+# and decimals from config.fee_token_config().
 BALANCE_OF_SELECTOR = keccak_256(b"balanceOf(address)")[:4]
 
 # Gas limit from the measured curve instead of a per-record estimateGas
@@ -125,9 +125,16 @@ def get_balance(rpc: EvmRpc, address: str, token: str) -> int:
 
 
 def fee_base_units(gas: int, gas_price: int, decimals: int = 6) -> int:
-    """Token base units a type-0 tx can debit."""
-    scale = 10 ** (18 - decimals)
-    return (gas * gas_price + scale - 1) // scale
+    """Token base units a type-0 tx can debit.
+
+    Gas price is 18-decimal. ``decimals`` above 18 multiplies instead of
+    dividing, so the result stays an integer. The default is the 6-decimal
+    probe case.
+    """
+    if decimals <= 18:
+        scale = 10 ** (18 - decimals)
+        return (gas * gas_price + scale - 1) // scale
+    return gas * gas_price * 10 ** (decimals - 18)
 
 
 def record_gas_limit(uri: str, checksum: str, metadata: str) -> int:
@@ -373,23 +380,20 @@ def run_load(
     key: int,
     chain_id: int,
     registry_ids,
+    fee_token: str,
+    fee_decimals: int,
     depth: int = DEFAULT_DEPTH,
     log=lambda s: print(s, flush=True),
     max_records: int | None = None,
-    fee_token: str | None = None,
-    fee_decimals: int | None = None,
 ) -> dict[str, int]:
     """``key``/``chain_id`` come from config.signing_context (the one signing
     gate); ``registry_ids`` is the pinned manifest's name -> id map.
 
-    ``fee_token`` and ``fee_decimals`` default to ``config.FEE_TOKEN`` and
-    ``config.FEE_TOKEN_DECIMALS``.
+    ``fee_token`` and ``fee_decimals`` come from ``config.fee_token_config``.
     """
-    token = fee_token if fee_token is not None else FEE_TOKEN
-    decimals = fee_decimals if fee_decimals is not None else FEE_TOKEN_DECIMALS
 
     def fee_of(gas_limit: int, price: int) -> int:
-        return fee_base_units(gas_limit, price, decimals=decimals)
+        return fee_base_units(gas_limit, price, decimals=fee_decimals)
 
     address = address_from_private_key(key)
     live_chain = rpc.chain_id()
@@ -498,7 +502,7 @@ def run_load(
                         break
                     if pending_rows:
                         gas_price = rpc_retry(log, "gasPrice", rpc.gas_price)
-                        balance = rpc_retry(log, "balance", lambda: get_balance(rpc, address, token))
+                        balance = rpc_retry(log, "balance", lambda: get_balance(rpc, address, fee_token))
                         for row in pending_rows:
                             _position, _registry, checksum, uri, metadata = row
                             next_fee = fee_of(record_gas_limit(uri, checksum, metadata), gas_price)
@@ -579,7 +583,7 @@ def run_load(
                     ).fetchone()
                     _position, _registry, checksum, uri, metadata = row
                     next_fee = fee_of(record_gas_limit(uri, checksum, metadata), new_price)
-                    balance = rpc_retry(log, "balance", lambda: get_balance(rpc, address, token))
+                    balance = rpc_retry(log, "balance", lambda: get_balance(rpc, address, fee_token))
                     reserved_fees = sum(
                         fee_of(tx.gas_limit, tx.gas_price) for tx in inflight if tx is not head
                     )
@@ -633,8 +637,8 @@ def print_status(
     rpc: EvmRpc | None,
     address: str | None,
     token_symbol: str,
-    fee_token: str,
-    fee_decimals: int,
+    fee_token: str | None = None,
+    fee_decimals: int | None = None,
 ) -> None:
     print("load_state:")
     for status, count in db.execute(
@@ -653,6 +657,10 @@ def print_status(
     if gas[0]:
         print(f"  measured: {gas[0]:,} records, avg {gas[2]:,.0f} gas")
     if rpc is not None and address is not None:
+        if fee_token is None or fee_decimals is None:
+            raise ValueError(
+                "NVNM_FEE_TOKEN and NVNM_FEE_TOKEN_DECIMALS are required to read a balance"
+            )
         balance = get_balance(rpc, address, fee_token)
         print(f"  balance: {balance / 10**fee_decimals:.{fee_decimals}f} {token_symbol} ({address})")
 
@@ -677,12 +685,10 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--state", type=Path, default=Path("data/load_state.sqlite"))
     p_run.add_argument("--depth", type=int, default=DEFAULT_DEPTH)
     p_run.add_argument("--max-records", type=int, default=None, help="stop after N submissions (probe runs)")
-    p_run.add_argument("--network", choices=network_choices(), default=None)
 
     p_stat = sub.add_parser("status", help="checkpoint counters and balance")
     p_stat.add_argument("--state", type=Path, default=Path("data/load_state.sqlite"))
     p_stat.add_argument("--offline", action="store_true", help="skip RPC reads")
-    p_stat.add_argument("--network", choices=network_choices(), default=None)
 
     args = parser.parse_args(argv)
     load_dotenv()
@@ -698,7 +704,8 @@ def main(argv: list[str] | None = None) -> int:
     from nvnm_cite.chain.registrymap import load_manifest
 
     if args.command == "run":
-        network = get_network(args.network)
+        network = get_network()
+        fee_token, fee_decimals = fee_token_config()
         db = open_state(args.state)
         rpc = EvmRpc(network.rpc_url())
         key, chain_id = signing_context(network)
@@ -709,31 +716,29 @@ def main(argv: list[str] | None = None) -> int:
             key=key,
             chain_id=chain_id,
             registry_ids=registry_ids,
+            fee_token=fee_token,
+            fee_decimals=fee_decimals,
             depth=args.depth,
             max_records=args.max_records,
-            fee_token=network.fee_token,
-            fee_decimals=network.fee_token_decimals,
         )
         print_status(
             db, rpc, address_from_private_key(key), network.gas_token,
-            network.fee_token, network.fee_token_decimals,
+            fee_token, fee_decimals,
         )
         db.close()
         return 0
 
-    network = get_network(args.network)
+    network = get_network()
     db = open_state(args.state)
     if args.offline:
-        print_status(
-            db, None, None, network.gas_token,
-            network.fee_token, network.fee_token_decimals,
-        )
+        print_status(db, None, None, network.gas_token)
     else:
+        fee_token, fee_decimals = fee_token_config()
         rpc = EvmRpc(network.rpc_url())
         key, _ = signing_context(network)
         print_status(
             db, rpc, address_from_private_key(key), network.gas_token,
-            network.fee_token, network.fee_token_decimals,
+            fee_token, fee_decimals,
         )
     db.close()
     return 0

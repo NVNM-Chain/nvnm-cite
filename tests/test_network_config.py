@@ -9,54 +9,63 @@ from nvnm_cite import config
 from nvnm_cite.chain.registrymap import load_manifest
 from nvnm_cite.verifier.check import NOT_COVERED, check_text
 
+_FEE_TOKEN = "0x" + "ab" * 20
+
 _IDENTITY = (
+    "NVNM_NETWORK",
     "NVNM_CHAIN_ID",
-    "NVNM_NETWORK_NAME",
     "NVNM_RPC_URL",
     "NVNM_EXPLORER",
+    "NVNM_GAS_TOKEN",
 )
 
 
 def _clear_identity(monkeypatch):
     for name in _IDENTITY:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv("NVNM_NETWORK", raising=False)
     monkeypatch.delenv("NVNM_MANIFEST_PATH", raising=False)
     monkeypatch.delenv("NVNM_PRIVATE_KEY", raising=False)
+    monkeypatch.delenv("NVNM_FEE_TOKEN", raising=False)
+    monkeypatch.delenv("NVNM_FEE_TOKEN_DECIMALS", raising=False)
 
 
-def _set_identity(monkeypatch, chain_id="787223", network_name="nvnm-next-testnet-1"):
+def _set_identity(monkeypatch, chain_id="787223"):
+    monkeypatch.setenv("NVNM_NETWORK", "testnet")
     monkeypatch.setenv("NVNM_CHAIN_ID", chain_id)
-    monkeypatch.setenv("NVNM_NETWORK_NAME", network_name)
     monkeypatch.setenv("NVNM_RPC_URL", "https://rpc.nvnm.testnet.nvnmchain.io")
     monkeypatch.setenv("NVNM_EXPLORER", "https://scan.nvnm.testnet.nvnmchain.io")
+    monkeypatch.setenv("NVNM_GAS_TOKEN", "nUSD")
 
 
-def test_resolve_network_precedence(monkeypatch):
+def test_resolve_network_reads_nvnm_network(monkeypatch):
     _set_identity(monkeypatch)
-    assert config.network_choices() == ["devnet", "mainnet", "testnet"]
+    assert list(config.NETWORKS) == ["devnet", "mainnet", "testnet"]
     monkeypatch.delenv("NVNM_NETWORK", raising=False)
-    assert config.resolve_network().key == "testnet"
+    with pytest.raises(ValueError, match="NVNM_NETWORK is not set"):
+        config.resolve_network()
+    monkeypatch.setenv("NVNM_NETWORK", "mainnet")
+    assert config.resolve_network().key == "mainnet"
     monkeypatch.setenv("NVNM_NETWORK", "devnet")
     assert config.resolve_network().key == "devnet"
-    assert config.resolve_network("mainnet").key == "mainnet"
+    monkeypatch.setenv("NVNM_NETWORK", "no-such")
     with pytest.raises(ValueError, match="unknown network"):
-        config.resolve_network("no-such")
+        config.resolve_network()
 
 
 def test_identity_fields_come_from_env(monkeypatch):
     _set_identity(monkeypatch)
-    network = config.get_network("testnet")
+    network = config.get_network()
     assert network.chain_id == 787223
-    assert network.network_name == "nvnm-next-testnet-1"
-    assert network.label == "NVNM Chain testnet (nvnm-next-testnet-1)"
+    assert network.label == "NVNM Chain testnet"
+    assert network.gas_token == "nUSD"
     assert network.rpc_url() == "https://rpc.nvnm.testnet.nvnmchain.io"
     assert network.explorer == "https://scan.nvnm.testnet.nvnmchain.io"
-    _set_identity(monkeypatch, "7872", "nvnm-next-mainnet-1")
-    mainnet = config.get_network("mainnet")
-    assert mainnet.label == "NVNM Chain mainnet (nvnm-next-mainnet-1)"
-    assert mainnet.creator == config.COURT_CREATOR
-    assert mainnet.fee_token == config.FEE_TOKEN
+    _set_identity(monkeypatch, "7872")
+    monkeypatch.setenv("NVNM_NETWORK", "mainnet")
+    monkeypatch.setenv("NVNM_GAS_TOKEN", "OTHER")
+    mainnet = config.get_network()
+    assert mainnet.label == "NVNM Chain mainnet"
+    assert mainnet.gas_token == "OTHER"
     assert mainnet.rpc_url() == network.rpc_url()
 
 
@@ -64,7 +73,7 @@ def test_identity_env_is_required(monkeypatch):
     _set_identity(monkeypatch)
     monkeypatch.delenv("NVNM_CHAIN_ID", raising=False)
     with pytest.raises(ValueError, match="NVNM_CHAIN_ID is not set"):
-        config.resolve_network("testnet")
+        config.resolve_network()
 
 
 @pytest.mark.parametrize("raw", ["0", "-1", "nope", "1.5", "0x1ec0"])
@@ -72,13 +81,52 @@ def test_chain_id_must_be_a_positive_decimal(monkeypatch, raw):
     _set_identity(monkeypatch)
     monkeypatch.setenv("NVNM_CHAIN_ID", raw)
     with pytest.raises(ValueError, match="NVNM_CHAIN_ID must be a positive integer"):
-        config.resolve_network("mainnet")
+        config.resolve_network()
+
+
+@pytest.mark.parametrize("name", ["NVNM_NETWORK", "NVNM_GAS_TOKEN"])
+def test_shared_env_is_required(monkeypatch, name):
+    _set_identity(monkeypatch)
+    monkeypatch.delenv(name, raising=False)
+    with pytest.raises(ValueError, match=f"{name} is not set"):
+        config.resolve_network()
+
+
+@pytest.mark.parametrize("raw, want", [("0", 0), ("6", 6), ("37", 37)])
+def test_fee_token_config_accepts_non_negative_decimals(monkeypatch, raw, want):
+    monkeypatch.setenv("NVNM_FEE_TOKEN", _FEE_TOKEN)
+    monkeypatch.setenv("NVNM_FEE_TOKEN_DECIMALS", raw)
+    assert config.fee_token_config() == (_FEE_TOKEN, want)
+
+
+def test_fee_token_config_keeps_uppercase_prefix(monkeypatch):
+    monkeypatch.setenv("NVNM_FEE_TOKEN", "0X" + "ab" * 20)
+    monkeypatch.setenv("NVNM_FEE_TOKEN_DECIMALS", "6")
+    assert config.fee_token_config() == ("0X" + "ab" * 20, 6)
+
+
+@pytest.mark.parametrize(
+    "token, decimals, match",
+    [
+        ("", "6", "NVNM_FEE_TOKEN is not set"),
+        ("ab" * 20, "6", "40 hex"),
+        ("0x1234", "6", "40 hex"),
+        ("0x" + "zz" * 20, "6", "40 hex"),
+        (_FEE_TOKEN, "", "non-negative integer"),
+        (_FEE_TOKEN, "-1", "non-negative integer"),
+        (_FEE_TOKEN, "6.0", "non-negative integer"),
+    ],
+)
+def test_fee_token_config_rejects_bad_values(monkeypatch, token, decimals, match):
+    monkeypatch.setenv("NVNM_FEE_TOKEN", token)
+    monkeypatch.setenv("NVNM_FEE_TOKEN_DECIMALS", decimals)
+    with pytest.raises(ValueError, match=match):
+        config.fee_token_config()
 
 
 @pytest.mark.parametrize(
     "name, value",
     [
-        ("NVNM_NETWORK_NAME", ""),
         ("NVNM_RPC_URL", ""),
         ("NVNM_RPC_URL", "ftp://rpc.example"),
         ("NVNM_RPC_URL", "rpc.example"),
@@ -93,7 +141,34 @@ def test_identity_strings_must_be_set_and_urls_http(monkeypatch, name, value):
     _set_identity(monkeypatch)
     monkeypatch.setenv(name, value)
     with pytest.raises(ValueError, match=name):
-        config.resolve_network("mainnet")
+        config.resolve_network()
+
+
+def test_load_manifest_ignores_rpc_explorer_gas_token_and_court_creator(monkeypatch):
+    _set_identity(monkeypatch)
+    monkeypatch.delenv("NVNM_RPC_URL", raising=False)
+    monkeypatch.delenv("NVNM_EXPLORER", raising=False)
+    monkeypatch.delenv("NVNM_GAS_TOKEN", raising=False)
+    monkeypatch.delenv("NVNM_COURT_CREATOR", raising=False)
+    manifest = load_manifest("testnet")
+    assert manifest.registry_id("us-scotus") == 82
+    assert manifest.creator == "nvnm14a3em3mr9mvta9ccgk80wn0dxgzt5lkt2r8trx"
+
+
+def test_empty_manifest_does_not_require_identity(monkeypatch):
+    from nvnm_cite.chain.registrymap import MANIFEST_SCHEMA, _agree, _parse
+
+    _clear_identity(monkeypatch)
+    raw = json.dumps({
+        "schema": MANIFEST_SCHEMA,
+        "network": "mainnet",
+        "chain_id": None,
+        "creator": "x",
+        "generated_at": "t",
+        "generated_at_block": 0,
+        "registries": {},
+    })
+    assert _agree("mainnet", _parse(raw), "empty.json").ids == {}
 
 
 def test_populated_manifest_must_match_env_chain_id(monkeypatch):
@@ -104,7 +179,7 @@ def test_populated_manifest_must_match_env_chain_id(monkeypatch):
 
 def test_signing_context_reads_nvnm_private_key(monkeypatch):
     _set_identity(monkeypatch, "787223")
-    network = config.resolve_network("testnet")
+    network = config.resolve_network()
     monkeypatch.delenv("NVNM_PRIVATE_KEY", raising=False)
     with pytest.raises(RuntimeError, match="NVNM_PRIVATE_KEY is not set"):
         config.signing_context(network)
@@ -114,46 +189,30 @@ def test_signing_context_reads_nvnm_private_key(monkeypatch):
     assert cid == 787223
 
 
-def test_mainnet_manifest_path_must_match_chain_id(monkeypatch, tmp_path):
-    _clear_identity(monkeypatch)
+def test_mainnet_manifest_path_does_not_override_populated(monkeypatch, tmp_path):
     _set_identity(monkeypatch, "7872")
-    path = tmp_path / "manifest.json"
-
-    def write(chain_id):
-        path.write_text(json.dumps({
-            "schema": "nvnm-cite-registry-manifest/v1",
-            "network": "mainnet",
-            "chain_id": chain_id,
-            "creator": config.COURT_CREATOR,
-            "generated_at": "2026-11-23T00:00:00Z",
-            "generated_at_block": 1,
-            "registries": {"us-scotus": {"id": 9}},
-        }))
-
-    monkeypatch.setenv("NVNM_MANIFEST_PATH", str(path))
-    write(7872)
-    assert load_manifest("mainnet").registry_id("us-scotus") == 9
-    write(1)
-    with pytest.raises(ValueError, match="does not match"):
-        load_manifest("mainnet")
-
-
-def test_mainnet_manifest_path_must_match_creator(monkeypatch, tmp_path):
-    _clear_identity(monkeypatch)
-    _set_identity(monkeypatch, "7872")
+    monkeypatch.setenv("NVNM_NETWORK", "mainnet")
     path = tmp_path / "manifest.json"
     path.write_text(json.dumps({
         "schema": "nvnm-cite-registry-manifest/v1",
         "network": "mainnet",
         "chain_id": 7872,
-        "creator": "nvnm1someoneelse",
+        "creator": "nvnm1from-the-file",
         "generated_at": "2026-11-23T00:00:00Z",
         "generated_at_block": 1,
         "registries": {"us-scotus": {"id": 9}},
     }))
     monkeypatch.setenv("NVNM_MANIFEST_PATH", str(path))
-    with pytest.raises(ValueError, match="creator"):
-        load_manifest("mainnet")
+    assert load_manifest("mainnet").registry_id("us-scotus") == 15
+
+
+def test_mainnet_packaged_manifest_pins_creator(monkeypatch):
+    _set_identity(monkeypatch, "7872")
+    monkeypatch.setenv("NVNM_NETWORK", "mainnet")
+    assert (
+        load_manifest("mainnet").creator
+        == "nvnm1jj30r7dpnm6s4zzkyk3xyaqw55zpllzyuwmma0"
+    )
 
 
 def test_manifest_path_does_not_override_populated_manifests(monkeypatch, tmp_path):
@@ -181,7 +240,7 @@ def test_empty_manifest_does_not_read_the_chain():
 
 def test_manifest_chain_id_must_match_network(monkeypatch):
     _set_identity(monkeypatch, "787223")
-    network = config.get_network("testnet")
+    network = config.get_network()
     bad = replace(network, chain_id=1)
     with pytest.raises(ValueError, match="does not match"):
         config.match_manifest(

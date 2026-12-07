@@ -3,18 +3,22 @@
 Values are loaded, never logged. Code in this package must not print
 private keys or token values; callers get parsed values only.
 
-Network identity is four required environment variables: ``NVNM_CHAIN_ID``,
-``NVNM_NETWORK_NAME``, ``NVNM_RPC_URL``, and ``NVNM_EXPLORER``, plus
-``NVNM_NETWORK`` (default ``testnet``) selecting the pinned court manifest in
-``nvnm_cite.chain``. Shared L1 protocol metadata (gas token, court creator,
-fee token) lives as constants here. A manifest that lists registries must
-name the same chain id. An empty manifest does not. ``NVNM_RPC_URL`` is the
-server RPC and the URL given to wallets. Signing reads ``NVNM_PRIVATE_KEY``.
+Every process requires ``NVNM_NETWORK``, ``NVNM_CHAIN_ID``, ``NVNM_RPC_URL``,
+``NVNM_EXPLORER``, and ``NVNM_GAS_TOKEN``. ``NVNM_NETWORK`` selects the pinned
+court manifest in ``nvnm_cite.chain``. A manifest that lists registries must
+name the same chain id. An empty manifest does not. The manifest file's
+``creator`` is the runtime court creator. ``NVNM_COURT_CREATOR`` is read only
+by ``scripts/build_registry_manifest.py``. ``NVNM_RPC_URL`` is the server RPC
+and the URL given to wallets.
+Loaders that read a spendable balance also require ``NVNM_FEE_TOKEN`` and
+``NVNM_FEE_TOKEN_DECIMALS`` via ``fee_token_config``. Signing reads
+``NVNM_PRIVATE_KEY`` and is not called by the web server.
 """
 
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
@@ -22,12 +26,10 @@ from urllib.parse import urlparse
 
 from nvnm_cite.chain.signer import parse_private_key
 
-DEFAULT_NETWORK = "testnet"
-PRIVATE_KEY_ENV = "NVNM_PRIVATE_KEY"
-GAS_TOKEN = "nUSD"
-COURT_CREATOR = "nvnm14a3em3mr9mvta9ccgk80wn0dxgzt5lkt2r8trx"
-FEE_TOKEN = "0x20C0000000000000000000000000000000000000"
-FEE_TOKEN_DECIMALS = 6
+_PRIVATE_KEY_ENV = "NVNM_PRIVATE_KEY"
+_FEE_TOKEN_ENV = "NVNM_FEE_TOKEN"
+_FEE_DECIMALS_ENV = "NVNM_FEE_TOKEN_DECIMALS"
+_FEE_TOKEN_RE = re.compile(r"0[xX][0-9a-fA-F]{40}\Z")
 
 _MANIFEST_PREFIX = "registry_manifest_"
 _MANIFEST_SUFFIX = ".json"
@@ -37,14 +39,10 @@ _MANIFEST_SUFFIX = ".json"
 class Network:
     key: str
     chain_id: int
-    network_name: str
     rpc: str
     explorer: str
     gas_token: str
     label: str
-    creator: str
-    fee_token: str
-    fee_token_decimals: int
 
     def rpc_url(self) -> str:
         return self.rpc
@@ -60,17 +58,10 @@ def _discover_networks() -> tuple[str, ...]:
     )
     if not found:
         raise ValueError("no registry manifests in nvnm_cite.chain")
-    if DEFAULT_NETWORK not in found:
-        raise ValueError(f"default network {DEFAULT_NETWORK!r} has no manifest")
     return tuple(found)
 
 
 NETWORKS: tuple[str, ...] = _discover_networks()
-
-
-def network_choices() -> list[str]:
-    """Known network keys, for argparse ``choices``."""
-    return list(NETWORKS)
 
 
 def match_manifest(network: Network, chain_id: int, manifest_network: str) -> None:
@@ -114,43 +105,43 @@ def _required_url(name: str) -> str:
     return value
 
 
-def resolve_network(name: str | None = None) -> Network:
-    """Resolve the network and the four required identity env vars.
-
-    The manifest builder uses this so it can write a manifest without loading
-    it first. Every other entry point uses ``get_network()``. Missing or
-    invalid ``NVNM_CHAIN_ID``, ``NVNM_NETWORK_NAME``, ``NVNM_RPC_URL``, or
-    ``NVNM_EXPLORER`` raises ``ValueError``.
-    """
-    chosen = name or os.environ.get("NVNM_NETWORK") or DEFAULT_NETWORK
+def _network_key() -> str:
+    chosen = os.environ.get("NVNM_NETWORK", "").strip()
+    if not chosen:
+        raise ValueError("NVNM_NETWORK is not set")
     if chosen not in NETWORKS:
         raise ValueError(
             f"unknown network {chosen!r}; expected one of {list(NETWORKS)}"
         )
-    network_name = _required_text("NVNM_NETWORK_NAME")
+    return chosen
+
+
+def resolve_network() -> Network:
+    """Resolve the network from ``NVNM_NETWORK``.
+
+    The manifest builder uses this so it can write a manifest without loading
+    it first. Every other entry point uses ``get_network()``. Missing or
+    invalid required env vars raise ``ValueError``.
+    """
+    chosen = _network_key()
     return Network(
         key=chosen,
         chain_id=_required_chain_id(),
-        network_name=network_name,
         rpc=_required_url("NVNM_RPC_URL"),
         explorer=_required_url("NVNM_EXPLORER"),
-        gas_token=GAS_TOKEN,
-        label=f"NVNM Chain {chosen} ({network_name})",
-        creator=COURT_CREATOR,
-        fee_token=FEE_TOKEN,
-        fee_token_decimals=FEE_TOKEN_DECIMALS,
+        gas_token=_required_text("NVNM_GAS_TOKEN"),
+        label=f"NVNM Chain {chosen}",
     )
 
 
-def get_network(name: str | None = None) -> Network:
-    """Resolve the network and load its manifest.
+def get_network() -> Network:
+    """Resolve ``NVNM_NETWORK`` and load its manifest.
 
-    Precedence: explicit arg, then ``NVNM_NETWORK``, then testnet. A manifest
-    that lists registries must agree on network key, creator, and chain id.
-    An empty manifest loads either way. The four identity env vars are
-    required in both cases.
+    A manifest that lists registries must agree on network key and chain id.
+    An empty manifest loads either way. The identity env vars are required
+    in both cases.
     """
-    network = resolve_network(name)
+    network = resolve_network()
     # Lazy import: registrymap validates against config, so this module must
     # finish loading before that import runs.
     from nvnm_cite.chain.registrymap import load_manifest
@@ -172,14 +163,30 @@ def load_dotenv(path: Path | None = None) -> None:
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
+def fee_token_config() -> tuple[str, int]:
+    """ERC-20 the loader treats as spendable balance: ``(address, decimals)``.
+
+    Read by ``bulk_load run``, online ``bulk_load status``, and
+    ``update --submit``. The web server does not call this.
+    """
+    token = _required_text(_FEE_TOKEN_ENV)
+    if _FEE_TOKEN_RE.fullmatch(token) is None:
+        raise ValueError(f"{_FEE_TOKEN_ENV} must be 0x followed by 40 hex characters")
+    raw_decimals = os.environ.get(_FEE_DECIMALS_ENV, "").strip()
+    if not raw_decimals.isdigit():
+        raise ValueError(f"{_FEE_DECIMALS_ENV} must be a non-negative integer")
+    return token, int(raw_decimals, 10)
+
+
 def signing_context(network: Network) -> tuple[int, int]:
     """The single gate for transaction signing: returns (private_key, chain_id).
 
-    Reads ``NVNM_PRIVATE_KEY``. ``chain_id`` is ``NVNM_CHAIN_ID``.
+    Reads ``NVNM_PRIVATE_KEY``. ``chain_id`` is ``NVNM_CHAIN_ID``. The web
+    server does not call this.
     """
-    raw = os.environ.get(PRIVATE_KEY_ENV, "")
+    raw = os.environ.get(_PRIVATE_KEY_ENV, "")
     if not raw:
         raise RuntimeError(
-            f"{PRIVATE_KEY_ENV} is not set; copy .env.example to .env and fill it in"
+            f"{_PRIVATE_KEY_ENV} is not set; copy .env.example to .env and fill it in"
         )
     return parse_private_key(raw), network.chain_id

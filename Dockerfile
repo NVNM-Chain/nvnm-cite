@@ -53,9 +53,9 @@ ENV PATH="/app/.venv/bin:${PATH}" \
 USER nvnm
 EXPOSE 8787
 
-# Default network is testnet (NVNM_NETWORK). Chain id, RPC, explorer, and
-# network name are required. The process exits if any is missing or the RPC
-# chain id disagrees. The mainnet court manifest is empty until
+# NVNM_NETWORK, NVNM_CHAIN_ID, NVNM_RPC_URL, NVNM_EXPLORER, and NVNM_GAS_TOKEN
+# are required. The process exits if any is missing or the RPC chain id
+# disagrees. The mainnet court manifest is empty until
 # NVNM_MANIFEST_PATH or a rebuilt image supplies registries.
 # /app/data is an OPTIONAL local index mount (status-panel counts only; the
 # chain is the lookup authority). No --telemetry flag: telemetry stays OFF,

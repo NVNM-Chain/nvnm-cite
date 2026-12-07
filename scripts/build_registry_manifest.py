@@ -1,11 +1,11 @@
 """Build the pinned registry-name -> registryId manifest for a network.
 
 READ-ONLY: enumerates registries() (offset-paged), filters to
-config.COURT_CREATOR + the court-name list, hard-verifies the match, and writes
+NVNM_COURT_CREATOR + the court-name list, hard-verifies the match, and writes
 src/nvnm_cite/chain/registry_manifest_<network>.json. Run after any
 registry-set change on chain, review the diff, commit.
 
-    uv run python scripts/build_registry_manifest.py --network testnet
+    NVNM_NETWORK=testnet uv run python scripts/build_registry_manifest.py
 
 Resolves the network without requiring the manifest file to be loaded first.
 Review the printed count before committing. Any duplicate name within the creator
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -75,21 +76,27 @@ def registry_entries(ids: dict[str, int], empty: tuple[str, ...]) -> dict[str, d
     return registries
 
 
+def court_creator() -> str:
+    """Whose registries to pin. Not read by the web server or the CLI."""
+    value = os.environ.get("NVNM_COURT_CREATOR", "").strip()
+    if not value:
+        raise ValueError("NVNM_COURT_CREATOR is not set")
+    return value
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--network", choices=config.network_choices(), required=True)
-    ap.add_argument("--rpc", help="override the network's default RPC URL")
-    args = ap.parse_args()
+    ap.parse_args()
 
     config.load_dotenv()
     try:
-        network = config.resolve_network(args.network)
+        network = config.resolve_network()
+        creator = court_creator()
     except ValueError as exc:
         print(f"FATAL: {exc}", file=sys.stderr)
         return 1
-    rpc_url = args.rpc or network.rpc_url()
     rpc = EvmRpc(
-        rpc_url,
+        network.rpc_url(),
         timeout=30,
         max_attempts=8,
         backoff_base=1.0,
@@ -116,7 +123,7 @@ def main() -> int:
     dupes: dict[str, list[int]] = {}
 
     for registry in all_regs:
-        if registry.creator != network.creator or registry.name not in names:
+        if registry.creator != creator or registry.name not in names:
             continue
 
         prior = registry_by_name.get(registry.name)
@@ -148,7 +155,7 @@ def main() -> int:
         "schema": MANIFEST_SCHEMA,
         "network": network.key,
         "chain_id": network.chain_id,
-        "creator": network.creator,
+        "creator": creator,
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "generated_at_block": block,
         "registries": registry_entries(registry_by_name, scan.empty),

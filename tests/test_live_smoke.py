@@ -6,10 +6,10 @@ default suite stays offline-green:
 
     NVNM_LIVE_SMOKE=1 uv run pytest tests/test_live_smoke.py
 
-NVNM_NETWORK selects the network. Unset, the checks run against testnet.
-``NVNM_CHAIN_ID`` must be that network's chain id (787223 for testnet,
-787222 for devnet) or manifest load fails. The four identity variables
-default to testnet when unset (see tests/conftest.py).
+NVNM_NETWORK selects the network. tests/conftest.py sets it to testnet,
+along with the chain id, RPC, explorer, and gas token, when
+those variables are unset. ``NVNM_CHAIN_ID`` must be that network's chain id
+(787223 for testnet, 787222 for devnet) or manifest load fails.
 """
 
 from __future__ import annotations

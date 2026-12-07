@@ -1,7 +1,7 @@
 # Web demo: check, anchor, verify in a browser
 
 `uv run python -m nvnm_cite.webapp` serves the lawyer-facing app at
-http://127.0.0.1:8787 (`--help` for `--host/--port/--rpc/--data-dir`). It is the
+http://127.0.0.1:8787 (`--help` for `--host/--port/--data-dir`). It is the
 primary product surface and reuses the **same verifier core and locked receipt v1
 as the CLI**. Try it with the committed RECAP fixtures, e.g.
 `tests/fixtures/briefs/extracted/mata-avianca-nysd-ecf24-reply-memo.txt`
@@ -53,7 +53,7 @@ There is exactly one ABI codec in the system: the golden-tested `chain/abi.py` +
 `chain/precompile.py`. The server prepares calldata with it; the page contains
 **no JavaScript ABI code** and never sees a private key — transactions are signed
 by the user's own wallet (MetaMask or compatible). The page offers the chain-add for
-the server-selected network. Chain id, RPC, explorer, and network name come from `NVNM_CHAIN_ID`, `NVNM_RPC_URL`, `NVNM_EXPLORER`, and `NVNM_NETWORK_NAME`; the process does not start if any is missing or the RPC chain id disagrees. `--network` or `NVNM_NETWORK` selects the profile (testnet by default). Checks report NOT_COVERED while that profile's court manifest is empty, and a receipt is refused while it is empty. Writes are deny-by-default on chain, and the page pre-flights them
+the server-selected network. The process does not start if `NVNM_NETWORK`, `NVNM_CHAIN_ID`, `NVNM_RPC_URL`, `NVNM_EXPLORER`, or `NVNM_GAS_TOKEN` is missing, or if the RPC chain id disagrees. Checks report NOT_COVERED while that network's court manifest is empty, and a receipt is refused while it is empty. Writes are deny-by-default on chain, and the page pre-flights them
 with an `eth_estimateGas` probe so a lawyer learns about a missing editor grant
 *before* their wallet pops.
 

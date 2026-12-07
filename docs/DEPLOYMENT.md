@@ -27,9 +27,9 @@ Local run, no Kubernetes needed:
 docker run --rm -p 8787:8787 \
   -e NVNM_NETWORK=testnet \
   -e NVNM_CHAIN_ID=787223 \
-  -e NVNM_NETWORK_NAME=nvnm-next-testnet-1 \
   -e NVNM_RPC_URL=https://rpc.nvnm.testnet.nvnmchain.io \
   -e NVNM_EXPLORER=https://scan.nvnm.testnet.nvnmchain.io \
+  -e NVNM_GAS_TOKEN=nUSD \
   ghcr.io/nvnm-chain/nvnm-cite:latest
 ```
 
@@ -53,23 +53,26 @@ docker run --rm -p 8787:8787 \
 
 ## Configuration
 
-The process does not start until `NVNM_CHAIN_ID`, `NVNM_NETWORK_NAME`, `NVNM_RPC_URL`, and `NVNM_EXPLORER` are set and a live `eth_chainId` matches `NVNM_CHAIN_ID`. `NVNM_NETWORK` selects the pinned court manifest (`testnet` by default). An unknown value stops the app at boot. `NVNM_RPC_URL` is the server RPC and the URL given to browser wallets.
+The process does not start until `NVNM_NETWORK`, `NVNM_CHAIN_ID`, `NVNM_RPC_URL`, `NVNM_EXPLORER`, and `NVNM_GAS_TOKEN` are set and a live `eth_chainId` matches `NVNM_CHAIN_ID`. An unknown network stops the app at boot. `NVNM_RPC_URL` is the server RPC and the URL given to browser wallets.
 
 | Variable | Required | Notes |
 |---|---|---|
-| `NVNM_NETWORK` | no | `testnet` (default), `mainnet`, or `devnet`. One process serves one network. |
+| `NVNM_NETWORK` | yes | `testnet`, `mainnet`, or `devnet`. Selects the pinned court manifest. One process serves one network. |
 | `NVNM_CHAIN_ID` | yes | Positive decimal chain id. A populated court manifest must name the same id. Live values checked 2026-12-04: mainnet `7872`, testnet `787223`, devnet `787222`. |
-| `NVNM_NETWORK_NAME` | yes | Chain name reported by the deployment (`network_name`). |
 | `NVNM_RPC_URL` | yes | `http` or `https` URL for server calls and wallet `public_rpc`. |
 | `NVNM_EXPLORER` | yes | `http` or `https` block explorer URL. |
-| `NVNM_PRIVATE_KEY` | writers only | Signing key for the active process. Do not set it on the web image. |
+| `NVNM_GAS_TOKEN` | yes | Gas-token symbol returned by `/api/status`. Current networks use `nUSD`. |
+| `NVNM_COURT_CREATOR` | builder only | Whose court registries `scripts/build_registry_manifest.py` pins. The web server, CLI, and loaders do not read it. `/api/status` returns the creator stored in the manifest file. |
+| `NVNM_FEE_TOKEN` | loaders only | `0x` plus 40 hex characters. ERC-20 balance `bulk_load` and `update --submit` check. The web image does not read it. |
+| `NVNM_FEE_TOKEN_DECIMALS` | loaders only | Non-negative integer. Current networks use `6`. The web image does not read it. |
+| `NVNM_PRIVATE_KEY` | writers only | Signing key for the active process. Do not set it on the web image. `nvnm-cite anchor`, `bulk_load run`, online `bulk_load status`, and `update --submit` read it. |
 | `NVNM_MANIFEST_PATH` | no | Read only when the packaged manifest lists no registries. Ignored once it lists them. `nvnm-cite manifest-verify` exits 2 while the effective manifest is empty. |
 
 Telemetry (aggregate by-citation lookup counts) is **off** because the image
 CMD passes no `--telemetry` flag. Leave it off; turning it on is a product
 decision, not an ops setting.
 
-A second hostname can run the same image with a different `NVNM_NETWORK` and the four identity variables for that chain. Reads are free. Set them in the deploy that rolls the image.
+A second hostname can run the same image with a different `NVNM_NETWORK` and the identity variables for that chain. Reads are free. Set them in the deploy that rolls the image.
 
 ## Health and monitoring
 

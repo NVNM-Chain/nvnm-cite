@@ -9,6 +9,8 @@ real citation paired with an invented name must flag a name mismatch.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from nvnm_cite.chain import precompile as pc
@@ -25,10 +27,17 @@ from nvnm_cite.verifier.resolver import ChainResolver
 @pytest.fixture(scope="module")
 def live():
     load_dotenv()
+    previous = os.environ.get("NVNM_NETWORK")
+    os.environ["NVNM_NETWORK"] = "testnet"
     try:
-        network = get_network("testnet")
+        network = get_network()
     except ValueError as exc:
         pytest.skip(str(exc))
+    finally:
+        if previous is None:
+            os.environ.pop("NVNM_NETWORK", None)
+        else:
+            os.environ["NVNM_NETWORK"] = previous
     url = network.rpc_url()
     try:
         chain_id = EvmRpc(url, timeout=8).chain_id()

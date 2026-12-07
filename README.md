@@ -6,7 +6,7 @@ A per-jurisdiction registry of canonical US case citations stored in plaintext o
 
 It never asserts that a case supports a proposition or is good law. It proves the check happened, against what, and by whom. Provenance, not truth.
 
-**Status:** The codebase runs the anchoring v1.2.0 id-keyed interface (registry names are not unique on chain; the pinned manifests in `src/nvnm_cite/chain/` are the name→id trust anchor). The webapp is the production surface (`uv run python -m nvnm_cite.webapp`, testnet by default) and the `nvnm-cite` CLI does `check | anchor | verify | stats | manifest-verify` (plus operator commands), reading the chain live. Receipts anchor to per-firm-per-case registries via a two-step create→anchor flow whose discovery line carries the registry #id. Chain id, RPC, explorer, and network name come from `NVNM_CHAIN_ID`, `NVNM_RPC_URL`, `NVNM_EXPLORER`, and `NVNM_NETWORK_NAME`; `NVNM_NETWORK` selects the pinned manifest, and writers sign with `NVNM_PRIVATE_KEY`. Pilot history (phases 0–4.5) is tagged `phase-0-done` … `phase-4-done`. See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) and DECISIONS 2026-12-07.
+**Status:** The codebase runs the anchoring v1.2.0 id-keyed interface (registry names are not unique on chain; the pinned manifests in `src/nvnm_cite/chain/` are the name→id trust anchor). The webapp is the production surface (`uv run python -m nvnm_cite.webapp`) and the `nvnm-cite` CLI does `check | anchor | verify | stats | manifest-verify` (plus operator commands), reading the chain live. Receipts anchor to per-firm-per-case registries via a two-step create→anchor flow whose discovery line carries the registry #id. `NVNM_NETWORK`, chain id, RPC, explorer, and gas token are required env vars. The manifest builder reads `NVNM_COURT_CREATOR`. Writers sign with `NVNM_PRIVATE_KEY`. Pilot history (phases 0–4.5) is tagged `phase-0-done` … `phase-4-done`. See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) and DECISIONS 2026-12-07.
 
 ## Working on this project (the multi-session protocol)
 
@@ -32,7 +32,7 @@ Two phases deserve an extra line pasted after the kickoff prompt: Phase 0 (paste
 
 1. [uv](https://docs.astral.sh/uv/) manages the environment (`uv sync`, `uv run pytest`).
 2. Copy `.env.example` to `.env` and fill in the values yourself. Never paste keys into chat; never commit `.env`.
-3. The default profile is **testnet**. Chain id, RPC, explorer, and network name are required: `NVNM_CHAIN_ID`, `NVNM_RPC_URL`, `NVNM_EXPLORER`, and `NVNM_NETWORK_NAME`. Live chain ids (2026-12-04): mainnet 7872, testnet 787223, devnet 787222, selected with `--network` or `NVNM_NETWORK`. Signing reads the key env named by that profile (`NVNM_MAINNET_KEY`, `NVNM_TESTNET_KEY`, or `NVNM_DEVNET_KEY`) and never substitutes another. The process does not start if the four variables are missing or the RPC chain id disagrees.
+3. Copy the values in `.env.example`. Every process requires `NVNM_NETWORK`, `NVNM_CHAIN_ID`, `NVNM_RPC_URL`, `NVNM_EXPLORER`, and `NVNM_GAS_TOKEN`. The manifest builder also reads `NVNM_COURT_CREATOR`. Live chain ids (2026-12-04): mainnet 7872, testnet 787223, devnet 787222. Writers sign with `NVNM_PRIVATE_KEY`. Loaders that read a balance also require `NVNM_FEE_TOKEN` and `NVNM_FEE_TOKEN_DECIMALS`. The process does not start if a required variable is missing or the RPC chain id disagrees. The full list is [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Web demo
 

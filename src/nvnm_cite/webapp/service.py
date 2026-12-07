@@ -61,7 +61,7 @@ from nvnm_cite.verifier.extract import ExtractError, extract_text
 from nvnm_cite.verifier.resolver import Resolver
 from nvnm_cite.webapp.localindex import LocalIndex
 
-WEBAPP_VERSION = "1.0.1"
+WEBAPP_VERSION = "1.1.0"
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
@@ -825,7 +825,6 @@ class StatusService:
                 "label": self.network.label,
                 "chain_id": chain_id,
                 "chain_id_hex": hex(chain_id),
-                "network_name": self.network.network_name,
                 "rpc_urls": [rpc],
                 "public_rpc": self.network.rpc_url(),
                 "explorer": self.network.explorer,
