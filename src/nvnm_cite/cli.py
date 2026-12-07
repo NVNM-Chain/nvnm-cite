@@ -741,8 +741,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Check a document, then record a minimal, non-enumerating receipt on "
             "NVNM Chain. Without --anchor this is a dry run that only shows the plan; "
             "with --anchor it sends the transaction(s). Signing goes through "
-            "config.signing_context, which reads the profile's key_env "
-            "(NVNM_TESTNET_KEY on testnet, NVNM_DEVNET_KEY on devnet)."
+            "config.signing_context, which reads NVNM_PRIVATE_KEY."
         ),
     )
     anchor.add_argument("path", help="path to the document (.pdf, .docx, .txt, .md)")

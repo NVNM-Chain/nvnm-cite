@@ -3,16 +3,16 @@
 Under anchoring v1.2.0 registry names are NON-UNIQUE and every chain call
 keys on the numeric registryId. Anyone can create a registry named
 "us-scotus"; what makes ours authoritative is the PUBLISHED id + creator
-pair. These manifests pin that mapping per network profile, generated
+pair. These manifests pin that mapping per network, generated
 read-only by scripts/build_registry_manifest.py from a creator-filtered
 enumeration of registries() cross-checked against the court-name list, and
 checked in beside the vendored ABI. Runtime resolution goes through the
 pinned map, never through a live name search; diff_against_chain() exists
 to DETECT drift, not to follow it silently. A manifest that lists registries is refused when its network key, creator, or chain
-id disagrees with the resolved profile (chain id is NVNM_CHAIN_ID). An empty manifest does not pin a chain id.
+id disagrees with the resolved network (chain id is NVNM_CHAIN_ID). An empty manifest does not pin a chain id.
 
-Stdlib only, like the rest of chain/. The profile check imports config
-lazily so config can finish loading its JSON before this module runs.
+Stdlib only, like the rest of chain/. Network validation imports config
+lazily to avoid circular imports during module initialization.
 """
 
 from __future__ import annotations
@@ -192,7 +192,7 @@ def _agree(network: Any, manifest: RegistryManifest, filename: str) -> RegistryM
         raise ValueError(f"manifest {filename} lists registries but has no chain_id")
     if manifest.creator != network.creator:
         raise ValueError(
-            f"manifest {filename} creator {manifest.creator!r} is not profile creator {network.creator!r}"
+            f"manifest {filename} creator {manifest.creator!r} is not expected creator {network.creator!r}"
         )
     config.match_manifest(
         network, chain_id=manifest.chain_id, manifest_network=manifest.network
@@ -208,7 +208,7 @@ def _load_pinned(network_key: str) -> RegistryManifest:
 
 
 def load_manifest(network_key: str) -> RegistryManifest:
-    """Load the pinned manifest for a network profile.
+    """Load the pinned manifest for a network.
 
     A packaged manifest that lists registries is cached and ignores
     ``NVNM_MANIFEST_PATH``. Agreement with ``NVNM_CHAIN_ID`` is checked on
@@ -220,7 +220,7 @@ def load_manifest(network_key: str) -> RegistryManifest:
 
     filename = f"registry_manifest_{network_key}.json"
     packaged = _load_pinned(network_key)
-    network = config.resolve_profile(network_key)
+    network = config.resolve_network(network_key)
     if packaged.ids:
         return _agree(network, packaged, filename)
     override = os.environ.get("NVNM_MANIFEST_PATH", "").strip()

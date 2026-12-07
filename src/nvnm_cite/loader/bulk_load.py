@@ -52,7 +52,7 @@ from nvnm_cite.chain.precompile import (
 from nvnm_cite.chain.rpc import EvmRpc, RpcError
 from nvnm_cite.chain.secp256k1 import address_from_private_key
 from nvnm_cite.chain.signer import LegacyTransaction, sign_transaction
-from nvnm_cite.config import TESTNET, get_network, load_dotenv, network_choices, signing_context
+from nvnm_cite.config import FEE_TOKEN, FEE_TOKEN_DECIMALS, get_network, load_dotenv, network_choices, signing_context
 from nvnm_cite.loader.records import CaseRow, RecordError, render_record
 
 STUCK_SECONDS = 180.0  # account nonce not advancing -> re-send head at +25%
@@ -60,11 +60,11 @@ DEFAULT_DEPTH = 50
 # The native balance is not the fee balance. A type-0 send debits
 # ceil(gas_limit * gas_price / 10**(18 - fee_token_decimals)) base units
 # (DECISIONS 2026-11-09): gas price is 18-decimal. The token address and
-# decimals come from the network profile.
+# decimals come from config (FEE_TOKEN / FEE_TOKEN_DECIMALS).
 BALANCE_OF_SELECTOR = keccak_256(b"balanceOf(address)")[:4]
 
 # Gas limit from the measured curve instead of a per-record estimateGas
-# round-trip. shortcut: measured for the shipped profiles; remeasure before
+# round-trip. shortcut: measured for the current L1 networks; remeasure before
 # a bulk load on a network whose gas schedule differs. Reconcile is the
 # ground truth for anything gas can get wrong.
 GAS_BASE = 3_000_000
@@ -382,12 +382,11 @@ def run_load(
     """``key``/``chain_id`` come from config.signing_context (the one signing
     gate); ``registry_ids`` is the pinned manifest's name -> id map.
 
-    ``fee_token`` and ``fee_decimals`` come from the selected profile. When
-    omitted they fall back to the testnet profile, which is what the offline
-    tests exercise.
+    ``fee_token`` and ``fee_decimals`` default to ``config.FEE_TOKEN`` and
+    ``config.FEE_TOKEN_DECIMALS``.
     """
-    token = fee_token if fee_token is not None else TESTNET.fee_token
-    decimals = fee_decimals if fee_decimals is not None else TESTNET.fee_token_decimals
+    token = fee_token if fee_token is not None else FEE_TOKEN
+    decimals = fee_decimals if fee_decimals is not None else FEE_TOKEN_DECIMALS
 
     def fee_of(gas_limit: int, price: int) -> int:
         return fee_base_units(gas_limit, price, decimals=decimals)

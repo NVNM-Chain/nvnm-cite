@@ -11,7 +11,7 @@ import pytest
 
 import nvnm_cite.loader.bulk_load as bl
 from nvnm_cite.chain.rpc import RpcError
-from nvnm_cite.config import TESTNET
+from nvnm_cite.config import FEE_TOKEN as _DEFAULT_FEE_TOKEN
 from nvnm_cite.loader.bulk_load import open_state, prepare, recover_submitted, run_load
 
 TEST_KEY = 0xA11CE  # throwaway scalar; never a funded key
@@ -145,7 +145,7 @@ class FakeRpc:
         return self.receipts.get(tx_hash)
 
     def eth_call(self, to: str, data: bytes, block: str = "latest") -> bytes:
-        if to.lower() == TESTNET.fee_token.lower() and data[:4] == bytes.fromhex("70a08231"):
+        if to.lower() == _DEFAULT_FEE_TOKEN.lower() and data[:4] == bytes.fromhex("70a08231"):
             self.balance_calls.append((to, data))
             return self.balance.to_bytes(32, "big")
         raise AssertionError(f"unexpected eth_call to {to}")
@@ -262,9 +262,9 @@ def test_chain_has_key_treats_l1_revert_as_miss() -> None:
 def test_get_balance_reads_balance_of() -> None:
     rpc = FakeRpc(balance=1_500_000)
     address = "0x" + "ab" * 20
-    assert bl.get_balance(rpc, address, TESTNET.fee_token) == 1_500_000
+    assert bl.get_balance(rpc, address, _DEFAULT_FEE_TOKEN) == 1_500_000
     to, data = rpc.balance_calls[0]
-    assert to == TESTNET.fee_token
+    assert to == _DEFAULT_FEE_TOKEN
     assert data == bytes.fromhex("70a08231") + bytes(12) + bytes.fromhex("ab" * 20)
 
 

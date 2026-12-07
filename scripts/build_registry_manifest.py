@@ -1,15 +1,14 @@
 """Build the pinned registry-name -> registryId manifest for a network.
 
-READ-ONLY: enumerates registries() (offset-paged), filters to the profile's
-creator + the court-name list, hard-verifies the match, and writes
+READ-ONLY: enumerates registries() (offset-paged), filters to
+config.COURT_CREATOR + the court-name list, hard-verifies the match, and writes
 src/nvnm_cite/chain/registry_manifest_<network>.json. Run after any
 registry-set change on chain, review the diff, commit.
 
     uv run python scripts/build_registry_manifest.py --network testnet
 
-Resolves the profile without requiring the manifest file, so the first
-manifest for a new profile can be written by this script. Review the
-printed count before committing. Any duplicate name within the creator
+Resolves the network without requiring the manifest file to be loaded first.
+Review the printed count before committing. Any duplicate name within the creator
 set, or any court name missing, aborts without writing. A matched
 registry with no citation record is marked
 ``"empty": true`` and the manifest is still written. A first page that
@@ -84,7 +83,7 @@ def main() -> int:
 
     config.load_dotenv()
     try:
-        network = config.resolve_profile(args.network)
+        network = config.resolve_network(args.network)
     except ValueError as exc:
         print(f"FATAL: {exc}", file=sys.stderr)
         return 1

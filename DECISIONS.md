@@ -665,3 +665,14 @@ Live `eth_chainId` on 2026-12-04: mainnet `7872` at `https://rpc.nvnm.mainnet.nv
 
 Helm (`apps/nvnmcite`) sets the four variables. Both the app (`DEFAULT_NETWORK = "testnet"`) and Helm defaults are testnet, so `uat`, `devus01`, and `devus02` inherit testnet. `prod` sets `NVNM_NETWORK=mainnet` and mainnet `7872`. Roll the Helm values out before an image that requires the variables: the previous image ignores the new names.
 
+## 2026-12-07 — Unified signing key, smoke env, and removal of redundant `networks/*.json`
+
+Because one process already targets one chain via `NVNM_CHAIN_ID`, `NVNM_NETWORK_NAME`, `NVNM_RPC_URL`, and `NVNM_EXPLORER`, per-network signing key env vars (`NVNM_TESTNET_KEY`, `NVNM_DEVNET_KEY`, `NVNM_MAINNET_KEY`), `NVNM_SMOKE_NETWORK`, and the duplicate JSON profiles in `src/nvnm_cite/networks/` are removed:
+
+- `config.signing_context()` reads `NVNM_PRIVATE_KEY` directly (hard cutover, no legacy fallback). `key_env` is removed.
+- `src/nvnm_cite/networks/` (`devnet.json`, `mainnet.json`, `testnet.json`) and `Profile` are deleted; all three files carried identical `gas_token`, `creator`, `fee_token`, and `fee_token_decimals`, which now live as constants in `config.py`. Known network keys (`NETWORKS`) are discovered from `src/nvnm_cite/chain/registry_manifest_*.json`.
+- `label` is computed uniformly as `f"NVNM Chain {key} ({network_name})"` so it tracks `NVNM_NETWORK_NAME`.
+- `config.TESTNET` and `config.DEVNET` module constants are removed.
+- `tests/test_live_smoke.py` reads `NVNM_NETWORK` via `get_network()` instead of `NVNM_SMOKE_NETWORK`.
+
+

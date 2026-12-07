@@ -6,8 +6,8 @@ default suite stays offline-green:
 
     NVNM_LIVE_SMOKE=1 uv run pytest tests/test_live_smoke.py
 
-NVNM_SMOKE_NETWORK selects a profile. Unset, the checks run against testnet.
-``NVNM_CHAIN_ID`` must be that profile's chain id (787223 for testnet,
+NVNM_NETWORK selects the network. Unset, the checks run against testnet.
+``NVNM_CHAIN_ID`` must be that network's chain id (787223 for testnet,
 787222 for devnet) or manifest load fails. The four identity variables
 default to testnet when unset (see tests/conftest.py).
 """
@@ -29,7 +29,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 try:
-    NETWORK = get_network(os.environ.get("NVNM_SMOKE_NETWORK") or "testnet")
+    NETWORK = get_network()
     MANIFEST = load_manifest(NETWORK.key)
     _LOAD_ERROR = None
 except ValueError as exc:

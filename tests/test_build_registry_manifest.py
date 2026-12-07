@@ -63,7 +63,7 @@ _BLOCK = _rpc("0x10")
 _REGISTRIES = _rpc(
     _page(
         "registries",
-        [[82, "us-scotus", "", config.TESTNET.creator, "2026-07-30", ""]],
+        [[82, "us-scotus", "", config.COURT_CREATOR, "2026-07-30", ""]],
     )
 )
 _GOOD_RECORDS = _rpc(_page("records", [_record_row(_CITE)]))
@@ -151,7 +151,7 @@ def test_court_names_fallback_ignores_active_chain_id(monkeypatch, tmp_path):
     assert len(names) >= 2114
 
 
-def test_main_loads_dotenv_before_resolving_profile(monkeypatch, tmp_path):
+def test_main_loads_dotenv_before_resolving_network(monkeypatch, tmp_path):
     (tmp_path / ".env").write_text(
         "NVNM_CHAIN_ID=787223\n"
         "NVNM_NETWORK_NAME=nvnm-next-testnet-1\n"
