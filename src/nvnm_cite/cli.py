@@ -24,7 +24,7 @@ from nvnm_cite.chain.bech32 import eth_to_bech32
 from nvnm_cite.chain.registrymap import load_manifest, scan_first_citations
 from nvnm_cite.chain.rpc import EvmRpc, RpcError
 from nvnm_cite.chain.secp256k1 import address_from_private_key
-from nvnm_cite.config import get_network, load_dotenv, network_choices, signing_context
+from nvnm_cite.config import get_network, load_dotenv, signing_context
 from nvnm_cite.receipts.anchor import find_receipt_registries, prepare_anchor, registry_line
 from nvnm_cite.receipts.anchor import send as anchor_send
 from nvnm_cite.receipts.chainio import ChainReader
@@ -209,8 +209,8 @@ def cmd_check(args: argparse.Namespace) -> int:
         return 2
 
     load_dotenv()
-    network = get_network(args.network)
-    rpc_url = args.rpc or network.rpc_url()
+    network = get_network()
+    rpc_url = network.rpc_url()
     registry_ids = load_manifest(network.key).all_registries()
     telemetry = SqliteTelemetry(args.telemetry) if args.telemetry else None
     resolver = ChainResolver(lambda: EvmRpc(rpc_url), block=args.block, telemetry=telemetry)
@@ -340,11 +340,8 @@ def cmd_anchor(args: argparse.Namespace) -> int:
         return 2
 
     load_dotenv()
-    network = get_network(args.network)
-    if network.chain_id is None:
-        print(f"error: {network.profile_env('CHAIN_ID')} is not set", file=sys.stderr)
-        return 2
-    rpc_url = args.rpc or network.rpc_url()
+    network = get_network()
+    rpc_url = network.rpc_url()
     rpc_factory = lambda: EvmRpc(rpc_url)  # noqa: E731
     registry_ids = load_manifest(network.key).all_registries()
     if not registry_ids:
@@ -454,8 +451,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
         return 2
 
     load_dotenv()
-    network = get_network(args.network)
-    rpc_url = args.rpc or network.rpc_url()
+    network = get_network()
+    rpc_url = network.rpc_url()
     rpc_factory = lambda: EvmRpc(rpc_url)  # noqa: E731
 
     court_ids = load_manifest(network.key).all_registries()
@@ -593,15 +590,9 @@ def cmd_stats(args: argparse.Namespace) -> int:
 def cmd_manifest_verify(args: argparse.Namespace) -> int:
     """Diff the pinned manifest, and compare each court's first record to its mark."""
     load_dotenv()
-    network = get_network(args.network)
+    network = get_network()
     manifest = load_manifest(network.key)
-    if network.chain_id is None:
-        print(f"error: {network.profile_env('CHAIN_ID')} is not set", file=sys.stderr)
-        return 2
-    rpc_url = args.rpc or network.rpc_url()
-    if not rpc_url:
-        print(f"error: {network.rpc_env} is not set", file=sys.stderr)
-        return 2
+    rpc_url = network.rpc_url()
     if not manifest.ids:
         print(
             "error: court manifest is empty; refusing to audit an uninitialized manifest",
@@ -720,17 +711,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     check.add_argument("path", help="path to the document (.pdf, .docx, .txt, .md)")
     check.add_argument(
-        "--network",
-        choices=network_choices(),
-        default=None,
-        help="which NVNM Chain network to read (default: mainnet, or NVNM_NETWORK)",
-    )
-    check.add_argument(
-        "--rpc",
-        default=None,
-        help="EVM RPC URL (default: the selected network's public RPC)",
-    )
-    check.add_argument(
         "--block",
         default="latest",
         help="block tag for the reads (default: latest)",
@@ -750,8 +730,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Check a document, then record a minimal, non-enumerating receipt on "
             "NVNM Chain. Without --anchor this is a dry run that only shows the plan; "
             "with --anchor it sends the transaction(s). Signing goes through "
-            "config.signing_context, which reads the profile's key_env "
-            "(NVNM_TESTNET_KEY on testnet, NVNM_DEVNET_KEY on devnet)."
+            "config.signing_context, which reads NVNM_PRIVATE_KEY."
         ),
     )
     anchor.add_argument("path", help="path to the document (.pdf, .docx, .txt, .md)")
@@ -763,13 +742,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="the receipts registry's #id (default: found by creator+name; required when that is ambiguous)",
     )
     anchor.add_argument("--agent", default=None, help="attesting wallet address (default: derived from the signing key)")
-    anchor.add_argument(
-        "--network",
-        choices=network_choices(),
-        default=None,
-        help="which network to anchor on (default: mainnet, or NVNM_NETWORK)",
-    )
-    anchor.add_argument("--rpc", default=None, help="EVM RPC URL (default: the selected network's public RPC)")
     anchor.add_argument("--anchor", action="store_true", help="actually send the transaction(s) (default: dry-run plan only)")
     anchor.add_argument("--force", action="store_true", help="re-anchor even if this document already has a receipt (adds a version)")
     anchor.add_argument("--json", action="store_true", help="emit the plan as JSON")
@@ -794,13 +766,6 @@ def build_parser() -> argparse.ArgumentParser:
         "line (accepts '#4711', '4711', or the whole line); omit to search every "
         "receipts registry on the chain",
     )
-    verify.add_argument(
-        "--network",
-        choices=network_choices(),
-        default=None,
-        help="which network to verify against (default: mainnet, or NVNM_NETWORK)",
-    )
-    verify.add_argument("--rpc", default=None, help="EVM RPC URL (default: the selected network's public RPC)")
     verify.add_argument("--json", action="store_true", help="emit the full JSON result")
     verify.set_defaults(func=cmd_verify)
 
@@ -816,8 +781,6 @@ def build_parser() -> argparse.ArgumentParser:
             "Exits nonzero on drift, a bad record, or an empty-mark disagreement."
         ),
     )
-    manifest.add_argument("--network", choices=network_choices(), default=None)
-    manifest.add_argument("--rpc", default=None, help="EVM RPC URL (default: the selected network's public RPC)")
     manifest.add_argument("--json", action="store_true", help="emit JSON")
     manifest.set_defaults(func=cmd_manifest_verify)
 

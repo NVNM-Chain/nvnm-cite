@@ -374,10 +374,11 @@ def main(argv: list[str] | None = None) -> int:
         from nvnm_cite.chain.registrymap import load_manifest
         from nvnm_cite.chain.rpc import EvmRpc
         from nvnm_cite.chain.secp256k1 import address_from_private_key
-        from nvnm_cite.config import get_network, signing_context
+        from nvnm_cite.config import fee_token_config, get_network, signing_context
         from nvnm_cite.loader.bulk_load import print_status, run_load
 
         network = get_network()
+        fee_token, fee_decimals = fee_token_config()
         rpc = EvmRpc(network.rpc_url())
         key, chain_id = signing_context(network)
         registry_ids = load_manifest(network.key).all_registries()
@@ -387,12 +388,12 @@ def main(argv: list[str] | None = None) -> int:
             key=key,
             chain_id=chain_id,
             registry_ids=registry_ids,
-            fee_token=network.fee_token,
-            fee_decimals=network.fee_token_decimals,
+            fee_token=fee_token,
+            fee_decimals=fee_decimals,
         )
         print_status(
             db, rpc, address_from_private_key(key), network.gas_token,
-            network.fee_token, network.fee_token_decimals,
+            fee_token, fee_decimals,
         )
     elif args.submit and not total_appended:
         print("\n--submit: nothing new to load")

@@ -56,13 +56,18 @@ jobs:
           cache-to: type=gha,mode=max
 
       # Boot the real image and hit it the way monitoring will: / must serve,
-      # /api/status must report a reachable RPC for the image's network
-      # The image default is mainnet. This smoke selects testnet so it checks
-      # a published chain: chain_id_ok, manifest coverage,
-      # a manifest-consistent sentinel registry, and telemetry OFF.
+      # /api/status must report a reachable RPC. The smoke selects testnet and
+      # passes the required identity variables: chain_id_ok, manifest
+      # coverage, a manifest-consistent sentinel registry, and telemetry OFF.
       - name: Smoke test
         run: |
-          docker run -d --name smoke -e NVNM_NETWORK=testnet -p 8787:8787 nvnm-cite:smoke
+          docker run -d --name smoke \
+            -e NVNM_NETWORK=testnet \
+            -e NVNM_CHAIN_ID=787223 \
+            -e NVNM_RPC_URL=https://rpc.nvnm.testnet.nvnmchain.io \
+            -e NVNM_EXPLORER=https://scan.nvnm.testnet.nvnmchain.io \
+            -e NVNM_GAS_TOKEN=nUSD \
+            -p 8787:8787 nvnm-cite:smoke
           trap 'echo "--- container logs ---"; docker logs smoke || true; docker rm -f smoke || true' EXIT
           for i in $(seq 1 30); do
             curl -fsS -o /dev/null http://localhost:8787/ && break

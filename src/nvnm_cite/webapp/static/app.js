@@ -404,7 +404,7 @@ async function loadStatus() {
     if (st.constants.rpc_url) RPC_URL = st.constants.rpc_url;
   }
 
-  // Network badge (next to the wordmark): the profile key, server-fed.
+  // Network badge (next to the wordmark): the network key, server-fed.
   const netBadge = $("net-badge");
   if (netBadge && NET) {
     netBadge.textContent = NET.key;

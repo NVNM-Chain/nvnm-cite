@@ -21,7 +21,7 @@ import pytest
 
 from nvnm_cite.chain import abi
 from nvnm_cite.chain import precompile as pc
-from nvnm_cite.config import TESTNET
+from nvnm_cite.config import get_network
 from nvnm_cite.loader.records import compact_json
 from nvnm_cite.normalizer import NORMALIZER_VERSION
 from nvnm_cite.receipts.anchor import AnchorPlan
@@ -38,6 +38,8 @@ from nvnm_cite.webapp.service import (
     WebAppError,
     decode_call,
 )
+
+NETWORK = get_network()
 
 
 class FakeResolver:
@@ -61,8 +63,7 @@ def _case_record(registry_id: int, checksum: str, metadata: str, uri: str = "htt
     )
 
 
-# Fixtures use the TESTNET pilot ids (flows are simulated where real anchors
-# happen: the testnet).
+# Fixtures use the pilot registry ids (flows are simulated where real anchors happen).
 TEST_REGISTRY_IDS = {"us-scotus": 737, "us-ca11": 738}
 
 # Mirrors the corpus fixture rows, but as on-chain records the resolver returns.
@@ -411,7 +412,7 @@ class FakeGateway:
 def make_service(gw: FakeGateway) -> ReceiptService:
     return ReceiptService(
         gateway=gw,
-        network=TESTNET,
+        network=NETWORK,
         registry_ids=TEST_REGISTRY_IDS,
     )
 
@@ -455,7 +456,7 @@ def test_receipt_prepare_builds_minimal_v1(monkeypatch):
     assert out["registry_exists"] is True
     assert out["agent"] == {"address": AGENT_ADDR}
     assert f"registry #{REG_ID}" in out["registry_line"]
-    assert out["chain"]["chain_id"] == TESTNET.chain_id
+    assert out["chain"]["chain_id"] == 787223
 
     receipt = json.loads(out["receipt"]["json"])
     assert receipt["schema"] == "nvnm-cite-receipt/v1"  # LOCKED, not -draft
@@ -519,7 +520,7 @@ def test_receipt_prepare_refuses_empty_court_manifest():
         def registries_by_creator(self, creator):
             raise AssertionError("chain read")
 
-    svc = ReceiptService(_NoScan(), TESTNET, {})
+    svc = ReceiptService(_NoScan(), NETWORK, {})
     with pytest.raises(WebAppError, match="court manifest is empty"):
         svc.prepare(b"x", "f.pdf", firm=FIRM, case=CASE, agent_address=AGENT_ADDR)
 
@@ -675,7 +676,7 @@ def test_tx_inspect_surfaces_assigned_ids():
             receipt = {"status": "0x1", "gasUsed": "0x2", "logs": [record_log]}
             return tx, receipt, None
 
-    out = TxService(Gw(), TESTNET).inspect("0x" + "cd" * 32)
+    out = TxService(Gw(), NETWORK).inspect("0x" + "cd" * 32)
     assert out["found"] is True and out["success"] is True
     assert out["record_id"] == 138702
     assert out["registry_id"] is None  # no AddRegistry event in this receipt
@@ -685,11 +686,73 @@ def test_tx_inspect_surfaces_assigned_ids():
 # ---------------------------------------------------------------- server
 
 
-@pytest.fixture()
-def live_server(data_dir: Path):
-    from nvnm_cite.webapp.server import build_server
+def test_require_live_chain_accepts_matching_id(monkeypatch):
+    from nvnm_cite.webapp import server as server_mod
 
-    server = build_server("127.0.0.1", 0, TESTNET, "http://127.0.0.1:9", data_dir)  # RPC unroutable on purpose
+    seen = {}
+
+    class Ok:
+        def __init__(self, url, timeout=0, **kwargs):
+            seen["url"] = url
+            seen["timeout"] = timeout
+
+        def chain_id(self):
+            return 787223
+
+    monkeypatch.setattr(server_mod, "EvmRpc", Ok)
+    server_mod.require_live_chain("https://rpc.example", 787223)
+    assert seen == {"url": "https://rpc.example", "timeout": server_mod.STATUS_RPC_TIMEOUT}
+
+
+def test_require_live_chain_rejects_unreachable(monkeypatch):
+    from nvnm_cite.webapp import server as server_mod
+
+    class Down:
+        def __init__(self, url, timeout=0, **kwargs):
+            pass
+
+        def chain_id(self):
+            raise OSError("refused")
+
+    monkeypatch.setattr(server_mod, "EvmRpc", Down)
+    with pytest.raises(RuntimeError, match="RPC unreachable at startup"):
+        server_mod.require_live_chain("http://127.0.0.1:9", 787223)
+
+
+def test_require_live_chain_rejects_mismatch(monkeypatch):
+    from nvnm_cite.webapp import server as server_mod
+
+    class Other:
+        def __init__(self, url, timeout=0, **kwargs):
+            pass
+
+        def chain_id(self):
+            return 1
+
+    monkeypatch.setattr(server_mod, "EvmRpc", Other)
+    with pytest.raises(RuntimeError, match="NVNM_CHAIN_ID 787223"):
+        server_mod.require_live_chain("https://rpc.example", 787223)
+
+
+def test_server_boot_requires_live_chain(monkeypatch, data_dir: Path):
+    from nvnm_cite.webapp import server as server_mod
+
+    def boom(rpc_url, chain_id):
+        raise RuntimeError(f"RPC chain id 1 != NVNM_CHAIN_ID {chain_id}")
+
+    monkeypatch.setattr(server_mod, "require_live_chain", boom)
+    with pytest.raises(RuntimeError, match="NVNM_CHAIN_ID"):
+        server_mod.build_server("127.0.0.1", 0, NETWORK, "http://127.0.0.1:9", data_dir)
+
+
+@pytest.fixture()
+def live_server(data_dir: Path, monkeypatch):
+    from nvnm_cite.webapp import server as server_mod
+
+    # Boot probe is covered by test_server_boot_requires_live_chain. This
+    # fixture keeps the HTTP tests offline; the dead RPC is the runtime path.
+    monkeypatch.setattr(server_mod, "require_live_chain", lambda rpc_url, chain_id: None)
+    server = server_mod.build_server("127.0.0.1", 0, NETWORK, "http://127.0.0.1:9", data_dir)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield server.server_address
@@ -827,6 +890,9 @@ def test_server_status_fast_fails_on_dead_rpc(live_server):
     assert res.status == 200
     payload = json.loads(data)
     assert payload["chain"]["rpc_ok"] is False
+    assert payload["network"]["public_rpc"] == NETWORK.rpc_url()
+    assert payload["network"]["rpc_urls"] == ["http://127.0.0.1:9"]
+    assert payload["network"]["chain_id"] == 787223
     assert payload["telemetry"]["enabled"] is False
     assert "receipts-v1" not in data.decode()  # no global receipts registry anymore
     assert elapsed < 12, f"status probe stalled {elapsed:.1f}s — fast-fail timeout not applied"

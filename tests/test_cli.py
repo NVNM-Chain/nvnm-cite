@@ -31,7 +31,7 @@ def _rec(registry_id: int, checksum: str, metadata: str) -> pc.Record:
     )
 
 
-# CLI tests run with --network testnet, so the fixture ids are the L1 testnet manifest's.
+# conftest sets NVNM_NETWORK=testnet, so the fixture ids are that manifest's.
 TEST_REGISTRY_IDS = {"us-scotus": 82, "us-ca11": 71}
 
 RECORDS = {
@@ -62,7 +62,7 @@ def brief_file(tmp_path):
 
 def test_check_renders_table(brief_file, monkeypatch, capsys):
     monkeypatch.setattr(cli, "ChainResolver", lambda *a, **k: FakeResolver(RECORDS))
-    rc = cli.main(["check", str(brief_file), "--network", "testnet"])
+    rc = cli.main(["check", str(brief_file)])
     out = capsys.readouterr().out
     assert rc == 0
     assert "nvnm-cite check" in out
@@ -73,7 +73,7 @@ def test_check_renders_table(brief_file, monkeypatch, capsys):
 
 def test_check_json_output(brief_file, monkeypatch, capsys):
     monkeypatch.setattr(cli, "ChainResolver", lambda *a, **k: FakeResolver(RECORDS))
-    rc = cli.main(["check", str(brief_file), "--network", "testnet", "--json"])
+    rc = cli.main(["check", str(brief_file), "--json"])
     out = capsys.readouterr().out
     assert rc == 0
     report = json.loads(out)
@@ -96,7 +96,7 @@ def test_check_dead_rpc_exits_nonzero(brief_file, monkeypatch, capsys):
             raise ConnectionRefusedError("refused")
 
     monkeypatch.setattr(cli, "ChainResolver", lambda *a, **k: Down())
-    rc = cli.main(["check", str(brief_file), "--network", "testnet"])
+    rc = cli.main(["check", str(brief_file)])
     assert rc == 2
     err = capsys.readouterr().err
     assert "could not reach" in err and "NVNM Chain" in err
@@ -141,7 +141,7 @@ def test_anchor_dry_run_does_not_send(brief_file, monkeypatch, capsys):
     monkeypatch.setattr(cli, "prepare_anchor", lambda *a, **k: _fake_plan())
     monkeypatch.setattr(cli, "find_receipt_registries", lambda *a, **k: [])
     # --agent avoids needing the signing key; no --anchor means dry run
-    rc = cli.main(["anchor", str(brief_file), "--network", "testnet", "--firm", "Inveniam", "--case", "Mata v. Avianca", "--agent", "0x" + "ab" * 20])
+    rc = cli.main(["anchor", str(brief_file), "--firm", "Inveniam", "--case", "Mata v. Avianca", "--agent", "0x" + "ab" * 20])
     out = capsys.readouterr().out
     assert rc == 0
     assert "Dry run" in out and "Receipt to anchor" in out
@@ -155,15 +155,26 @@ def _quiet_dotenv(monkeypatch):
 
 
 def test_manifest_verify_empty_manifest_is_not_clean(monkeypatch, capsys):
+    from nvnm_cite.chain.registrymap import MANIFEST_SCHEMA, RegistryManifest
+
     _quiet_dotenv(monkeypatch)
     monkeypatch.delenv("NVNM_MANIFEST_PATH", raising=False)
-    monkeypatch.setenv("NVNM_MAINNET_RPC", "http://127.0.0.1:9")
-
-    def boom(*args, **kwargs):
-        raise AssertionError("chain read")
-
-    monkeypatch.setattr(cli, "EvmRpc", boom)
-    rc = cli.main(["manifest-verify", "--network", "mainnet"])
+    empty = RegistryManifest(
+        schema=MANIFEST_SCHEMA,
+        network="mainnet",
+        chain_id=None,
+        creator="x",
+        generated_at="t",
+        generated_at_block=0,
+        ids={},
+    )
+    monkeypatch.setattr(cli, "load_manifest", lambda _key: empty)
+    monkeypatch.setenv("NVNM_NETWORK", "mainnet")
+    monkeypatch.setenv("NVNM_CHAIN_ID", "7872")
+    monkeypatch.setenv("NVNM_RPC_URL", "https://rpc.nvnm.mainnet.nvnmchain.io")
+    monkeypatch.setenv("NVNM_EXPLORER", "https://scan.nvnm.mainnet.nvnmchain.io")
+    monkeypatch.setenv("NVNM_GAS_TOKEN", "nUSD")
+    rc = cli.main(["manifest-verify"])
     err = capsys.readouterr().err
     assert rc == 2
     assert "uninitialized" in err
@@ -173,7 +184,6 @@ def test_manifest_verify_empty_manifest_is_not_clean(monkeypatch, capsys):
 def test_manifest_verify_dead_rpc_exits_2(monkeypatch, capsys):
     _quiet_dotenv(monkeypatch)
     monkeypatch.delenv("NVNM_MANIFEST_PATH", raising=False)
-    monkeypatch.setenv("NVNM_MAINNET_RPC", "http://127.0.0.1:9")
 
     class Down:
         def __init__(self, url, **kwargs):
@@ -183,28 +193,57 @@ def test_manifest_verify_dead_rpc_exits_2(monkeypatch, capsys):
             raise ConnectionError("refused")
 
     monkeypatch.setattr(cli, "EvmRpc", Down)
-    monkeypatch.setattr(
-        cli,
-        "load_manifest",
-        lambda key: type("M", (), {"ids": {"us-scotus": 82}})(),
-    )
-    rc = cli.main(["manifest-verify", "--network", "mainnet"])
+    stub = type(
+        "M",
+        (),
+        {
+            "ids": {"us-scotus": 82},
+            "generated_at_block": 0,
+            "empty": frozenset(),
+            "diff_against_chain": lambda self, rpc: {
+                "added": {},
+                "missing": {},
+                "renamed": {},
+            },
+        },
+    )()
+    monkeypatch.setattr(cli, "load_manifest", lambda _key: stub)
+    monkeypatch.setenv("NVNM_NETWORK", "mainnet")
+    monkeypatch.setenv("NVNM_CHAIN_ID", "7872")
+    monkeypatch.setenv("NVNM_RPC_URL", "https://rpc.nvnm.mainnet.nvnmchain.io")
+    monkeypatch.setenv("NVNM_EXPLORER", "https://scan.nvnm.mainnet.nvnmchain.io")
+    monkeypatch.setenv("NVNM_GAS_TOKEN", "nUSD")
+    rc = cli.main(["manifest-verify"])
     assert rc == 2
     err = capsys.readouterr().err
     assert "could not reach" in err and "NVNM Chain" in err
 
 
-def test_anchor_defaults_to_mainnet(brief_file, monkeypatch, capsys):
-    """No --network means mainnet; with an empty court manifest it refuses before any chain read."""
+def test_anchor_requires_nvnm_network(brief_file, monkeypatch, capsys):
     _quiet_dotenv(monkeypatch)
     monkeypatch.delenv("NVNM_NETWORK", raising=False)
     monkeypatch.delenv("NVNM_MANIFEST_PATH", raising=False)
 
-    def boom(*args, **kwargs):
-        raise AssertionError("chain read")
+    with pytest.raises(ValueError, match="NVNM_NETWORK is not set"):
+        cli.main(["anchor", str(brief_file), "--firm", "Inveniam", "--case", "Mata v. Avianca", "--agent", "0x" + "ab" * 20])
 
-    monkeypatch.setattr(cli, "prepare_anchor", boom)
-    monkeypatch.setattr(cli, "find_receipt_registries", boom)
+    from nvnm_cite.chain.registrymap import MANIFEST_SCHEMA, RegistryManifest
+
+    empty = RegistryManifest(
+        schema=MANIFEST_SCHEMA,
+        network="mainnet",
+        chain_id=None,
+        creator="x",
+        generated_at="t",
+        generated_at_block=0,
+        ids={},
+    )
+    monkeypatch.setattr(cli, "load_manifest", lambda _key: empty)
+    monkeypatch.setenv("NVNM_NETWORK", "mainnet")
+    monkeypatch.setenv("NVNM_CHAIN_ID", "7872")
+    monkeypatch.setenv("NVNM_RPC_URL", "https://rpc.nvnm.mainnet.nvnmchain.io")
+    monkeypatch.setenv("NVNM_EXPLORER", "https://scan.nvnm.mainnet.nvnmchain.io")
+    monkeypatch.setenv("NVNM_GAS_TOKEN", "nUSD")
     rc = cli.main(["anchor", str(brief_file), "--firm", "Inveniam", "--case", "Mata v. Avianca", "--agent", "0x" + "ab" * 20])
     assert rc == 2
     assert "court manifest is empty" in capsys.readouterr().err
@@ -216,7 +255,7 @@ def test_anchor_ambiguous_registries_require_explicit_id(brief_file, monkeypatch
         {"id": 901, "name": "inveniam--mata-v-avianca", "creator": "nvnm1x", "created_at": "t2"},
     ]
     monkeypatch.setattr(cli, "find_receipt_registries", lambda *a, **k: matches)
-    rc = cli.main(["anchor", str(brief_file), "--network", "testnet", "--firm", "Inveniam", "--case", "Mata v. Avianca", "--agent", "0x" + "ab" * 20])
+    rc = cli.main(["anchor", str(brief_file), "--firm", "Inveniam", "--case", "Mata v. Avianca", "--agent", "0x" + "ab" * 20])
     err = capsys.readouterr().err
     assert rc == 2
     assert "--registry-id" in err and "#900" in err and "#901" in err
@@ -320,7 +359,7 @@ def test_stats_missing_db(tmp_path, capsys):
 
 def test_manifest_verify_fails_when_empty_is_unmarked(monkeypatch, capsys):
     _patch_manifest_verify(monkeypatch, CitationScan(errors=(), empty=("us-scotus",)))
-    rc = cli.main(["manifest-verify", "--network", "testnet", "--json", "--rpc", "http://node.test"])
+    rc = cli.main(["manifest-verify", "--json"])
     payload = json.loads(capsys.readouterr().out)
     assert rc == 1
     assert payload["clean"] is False
@@ -337,7 +376,7 @@ def test_manifest_verify_accepts_a_marked_empty_court(monkeypatch, capsys):
         "load_manifest",
         lambda key: replace(real_load(key), empty=frozenset({"us-scotus"})),
     )
-    rc = cli.main(["manifest-verify", "--network", "testnet", "--json", "--rpc", "http://node.test"])
+    rc = cli.main(["manifest-verify", "--json"])
     payload = json.loads(capsys.readouterr().out)
     assert rc == 0
     assert payload["clean"] is True
@@ -349,7 +388,7 @@ def test_manifest_verify_fails_on_bad_first_record(monkeypatch, capsys):
         monkeypatch,
         CitationScan(errors=("us-scotus (#82): checksumAlgo 'sha256'",), empty=()),
     )
-    rc = cli.main(["manifest-verify", "--network", "testnet", "--json", "--rpc", "http://node.test"])
+    rc = cli.main(["manifest-verify", "--json"])
     payload = json.loads(capsys.readouterr().out)
     assert rc == 1
     assert payload["clean"] is False
@@ -362,7 +401,7 @@ def test_manifest_verify_fails_on_bad_first_record(monkeypatch, capsys):
 
 def test_manifest_verify_uses_transport_retry(monkeypatch):
     recorded = _patch_manifest_verify(monkeypatch, CitationScan(errors=(), empty=()))
-    cli.main(["manifest-verify", "--network", "testnet", "--json", "--rpc", "http://node.test"])
+    cli.main(["manifest-verify", "--json"])
     kwargs = recorded["kwargs"]
     assert kwargs["max_attempts"] == 8
     assert kwargs["backoff_base"] == 1.0
