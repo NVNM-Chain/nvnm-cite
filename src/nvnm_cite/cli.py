@@ -714,7 +714,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--network",
         choices=network_choices(),
         default=None,
-        help="which NVNM Chain network to read (default: mainnet, or NVNM_NETWORK)",
+        help="which NVNM Chain network to read (default: testnet, or NVNM_NETWORK)",
     )
     check.add_argument(
         "--rpc",
@@ -758,7 +758,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--network",
         choices=network_choices(),
         default=None,
-        help="which network to anchor on (default: mainnet, or NVNM_NETWORK)",
+        help="which network to anchor on (default: testnet, or NVNM_NETWORK)",
     )
     anchor.add_argument("--rpc", default=None, help="EVM RPC URL (default: the selected network's public RPC)")
     anchor.add_argument("--anchor", action="store_true", help="actually send the transaction(s) (default: dry-run plan only)")
@@ -789,7 +789,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--network",
         choices=network_choices(),
         default=None,
-        help="which network to verify against (default: mainnet, or NVNM_NETWORK)",
+        help="which network to verify against (default: testnet, or NVNM_NETWORK)",
     )
     verify.add_argument("--rpc", default=None, help="EVM RPC URL (default: the selected network's public RPC)")
     verify.add_argument("--json", action="store_true", help="emit the full JSON result")

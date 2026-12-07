@@ -149,3 +149,35 @@ def test_court_names_fallback_ignores_active_chain_id(monkeypatch, tmp_path):
     names = builder.court_names()
     assert "us-scotus" in names
     assert len(names) >= 2114
+
+
+def test_main_loads_dotenv_before_resolving_profile(monkeypatch, tmp_path):
+    (tmp_path / ".env").write_text(
+        "NVNM_CHAIN_ID=787223\n"
+        "NVNM_NETWORK_NAME=nvnm-next-testnet-1\n"
+        "NVNM_RPC_URL=https://rpc.example\n"
+        "NVNM_EXPLORER=https://scan.example\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    for name in ("NVNM_CHAIN_ID", "NVNM_NETWORK_NAME", "NVNM_RPC_URL", "NVNM_EXPLORER"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(builder, "REPO", tmp_path)
+    monkeypatch.setattr(builder, "court_names", lambda: {"us-scotus"})
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["build_registry_manifest.py", "--network", "testnet"],
+    )
+    (tmp_path / "src" / "nvnm_cite" / "chain").mkdir(parents=True)
+    steps = [*_SETUP, _GOOD_RECORDS]
+    calls = {"n": 0}
+
+    def fake_urlopen(_request, timeout=None):
+        step = steps[calls["n"]]
+        calls["n"] += 1
+        return _Response(step)
+
+    monkeypatch.setattr(rpc_module.urllib.request, "urlopen", fake_urlopen)
+    rc = builder.main()
+    assert rc == 0
+    assert (tmp_path / "src" / "nvnm_cite" / "chain" / "registry_manifest_testnet.json").exists()

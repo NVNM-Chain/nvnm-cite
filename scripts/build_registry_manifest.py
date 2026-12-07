@@ -82,6 +82,7 @@ def main() -> int:
     ap.add_argument("--rpc", help="override the network's default RPC URL")
     args = ap.parse_args()
 
+    config.load_dotenv()
     try:
         network = config.resolve_profile(args.network)
     except ValueError as exc:

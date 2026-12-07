@@ -53,7 +53,7 @@ There is exactly one ABI codec in the system: the golden-tested `chain/abi.py` +
 `chain/precompile.py`. The server prepares calldata with it; the page contains
 **no JavaScript ABI code** and never sees a private key — transactions are signed
 by the user's own wallet (MetaMask or compatible). The page offers the chain-add for
-the server-selected network. Chain id, RPC, explorer, and network name come from `NVNM_CHAIN_ID`, `NVNM_RPC_URL`, `NVNM_EXPLORER`, and `NVNM_NETWORK_NAME`; the process does not start if any is missing or the RPC chain id disagrees. `--network` or `NVNM_NETWORK` selects the profile (mainnet by default). Checks report NOT_COVERED while that profile's court manifest is empty, and a receipt is refused while it is empty. Writes are deny-by-default on chain, and the page pre-flights them
+the server-selected network. Chain id, RPC, explorer, and network name come from `NVNM_CHAIN_ID`, `NVNM_RPC_URL`, `NVNM_EXPLORER`, and `NVNM_NETWORK_NAME`; the process does not start if any is missing or the RPC chain id disagrees. `--network` or `NVNM_NETWORK` selects the profile (testnet by default). Checks report NOT_COVERED while that profile's court manifest is empty, and a receipt is refused while it is empty. Writes are deny-by-default on chain, and the page pre-flights them
 with an `eth_estimateGas` probe so a lawyer learns about a missing editor grant
 *before* their wallet pops.
 

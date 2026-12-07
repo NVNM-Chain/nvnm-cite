@@ -52,10 +52,10 @@ def test_profiles_load_static_fields():
 def test_resolve_profile_precedence(monkeypatch):
     _set_identity(monkeypatch)
     monkeypatch.delenv("NVNM_NETWORK", raising=False)
-    assert config.resolve_profile().key == "mainnet"
+    assert config.resolve_profile().key == "testnet"
     monkeypatch.setenv("NVNM_NETWORK", "devnet")
     assert config.resolve_profile().key == "devnet"
-    assert config.resolve_profile("testnet").key == "testnet"
+    assert config.resolve_profile("mainnet").key == "mainnet"
     with pytest.raises(ValueError, match="unknown network"):
         config.resolve_profile("no-such")
 
@@ -98,6 +98,9 @@ def test_chain_id_must_be_a_positive_decimal(monkeypatch, raw):
         ("NVNM_RPC_URL", "rpc.example"),
         ("NVNM_EXPLORER", ""),
         ("NVNM_EXPLORER", "not a url"),
+        ("NVNM_EXPLORER", "https://:443"),
+        ("NVNM_EXPLORER", "https://scan.example:invalid"),
+        ("NVNM_EXPLORER", "https://scan.example:99999"),
     ],
 )
 def test_identity_strings_must_be_set_and_urls_http(monkeypatch, name, value):

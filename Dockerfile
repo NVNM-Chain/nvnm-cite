@@ -53,7 +53,7 @@ ENV PATH="/app/.venv/bin:${PATH}" \
 USER nvnm
 EXPOSE 8787
 
-# Default network is mainnet (NVNM_NETWORK). Chain id, RPC, explorer, and
+# Default network is testnet (NVNM_NETWORK). Chain id, RPC, explorer, and
 # network name are required. The process exits if any is missing or the RPC
 # chain id disagrees. The mainnet court manifest is empty until
 # NVNM_MANIFEST_PATH or a rebuilt image supplies registries.

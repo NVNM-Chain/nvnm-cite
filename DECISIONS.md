@@ -663,5 +663,5 @@ The web server calls `eth_chainId` once at startup (`STATUS_RPC_TIMEOUT`, 4s, on
 
 Live `eth_chainId` on 2026-12-04: mainnet `7872` at `https://rpc.nvnm.mainnet.nvnmchain.io`, testnet `787223` at `https://rpc.nvnm.testnet.nvnmchain.io`, devnet `787222` at `https://rpc.nvnm.canary.mantrachain.dev`. Testnet explorer is `https://scan.nvnm.testnet.nvnmchain.io` (HTTP 200); mainnet explorer `https://scan.nvnm.mainnet.nvnmchain.io` returns HTTP 200 and redirects to `https://nvnmscan.io/`. Network names are `nvnm-next-mainnet-1`, `nvnm-next-testnet-1`, and `nvnm-next-devnet-1`.
 
-Helm (`apps/nvnmcite`) sets the four variables. App defaults are testnet, so `uat`, `devus01`, and `devus02` inherit testnet. `prod` sets mainnet `7872`. Roll the Helm values out before an image that requires the variables: the previous image ignores the new names.
+Helm (`apps/nvnmcite`) sets the four variables. Both the app (`DEFAULT_NETWORK = "testnet"`) and Helm defaults are testnet, so `uat`, `devus01`, and `devus02` inherit testnet. `prod` sets `NVNM_NETWORK=mainnet` and mainnet `7872`. Roll the Helm values out before an image that requires the variables: the previous image ignores the new names.
 

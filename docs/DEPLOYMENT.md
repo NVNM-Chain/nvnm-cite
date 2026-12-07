@@ -53,11 +53,11 @@ docker run --rm -p 8787:8787 \
 
 ## Configuration
 
-The process does not start until `NVNM_CHAIN_ID`, `NVNM_NETWORK_NAME`, `NVNM_RPC_URL`, and `NVNM_EXPLORER` are set and a live `eth_chainId` matches `NVNM_CHAIN_ID`. `NVNM_NETWORK` selects the profile (creator, fee token, signing-key env). Unset, that profile is mainnet. A value with no profile stops the app at boot. `NVNM_RPC_URL` is the server RPC and the URL given to browser wallets.
+The process does not start until `NVNM_CHAIN_ID`, `NVNM_NETWORK_NAME`, `NVNM_RPC_URL`, and `NVNM_EXPLORER` are set and a live `eth_chainId` matches `NVNM_CHAIN_ID`. `NVNM_NETWORK` selects the profile (creator, fee token, signing-key env). Unset, that profile is testnet. A value with no profile stops the app at boot. `NVNM_RPC_URL` is the server RPC and the URL given to browser wallets.
 
 | Variable | Required | Notes |
 |---|---|---|
-| `NVNM_NETWORK` | no | `mainnet` (default), `testnet`, or `devnet`. One process serves one profile. |
+| `NVNM_NETWORK` | no | `testnet` (default), `mainnet`, or `devnet`. One process serves one profile. |
 | `NVNM_CHAIN_ID` | yes | Positive decimal chain id. A populated court manifest must name the same id. Live values checked 2026-12-04: mainnet `7872`, testnet `787223`, devnet `787222`. |
 | `NVNM_NETWORK_NAME` | yes | Chain name recorded on the profile (`network_name`). |
 | `NVNM_RPC_URL` | yes | `http` or `https` URL for server calls and wallet `public_rpc`. |

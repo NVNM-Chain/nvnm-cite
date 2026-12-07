@@ -7,7 +7,7 @@ Network identity is a JSON profile in ``nvnm_cite.networks`` plus four
 required environment variables: ``NVNM_CHAIN_ID``, ``NVNM_NETWORK_NAME``,
 ``NVNM_RPC_URL``, and ``NVNM_EXPLORER``. The JSON holds static profile
 metadata (gas token, creator, fee token, signing-key env). ``get_network()`` resolves
-an explicit argument, then ``NVNM_NETWORK``, then mainnet. A manifest that
+an explicit argument, then ``NVNM_NETWORK``, then testnet. A manifest that
 lists registries must name the same chain id. An empty manifest does not.
 ``NVNM_RPC_URL`` is the server RPC and the URL given to wallets. Signing
 reads the env var named by ``key_env`` and never another profile's key.
@@ -24,7 +24,7 @@ from urllib.parse import urlparse
 
 from nvnm_cite.chain.signer import parse_private_key
 
-DEFAULT_NETWORK = "mainnet"
+DEFAULT_NETWORK = "testnet"
 
 _PROFILE_FIELDS = (
     "key",
@@ -141,7 +141,11 @@ def _required_text(name: str) -> str:
 def _required_url(name: str) -> str:
     value = _required_text(name)
     parsed = urlparse(value)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an http(s) URL") from exc
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError(f"{name} must be an http(s) URL")
     return value
 
@@ -179,7 +183,7 @@ def resolve_profile(name: str | None = None) -> Network:
 def get_network(name: str | None = None) -> Network:
     """Resolve a profile and load its manifest.
 
-    Precedence: explicit arg, then ``NVNM_NETWORK``, then mainnet. A manifest
+    Precedence: explicit arg, then ``NVNM_NETWORK``, then testnet. A manifest
     that lists registries must agree on network key, creator, and chain id.
     An empty manifest loads either way. The four identity env vars are
     required in both cases.

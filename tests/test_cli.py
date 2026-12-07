@@ -192,18 +192,36 @@ def test_manifest_verify_dead_rpc_exits_2(monkeypatch, capsys):
     assert "could not reach" in err and "NVNM Chain" in err
 
 
-def test_anchor_defaults_to_mainnet(brief_file, monkeypatch, capsys):
-    """No --network means mainnet; with an empty court manifest it refuses before any chain read."""
+def test_anchor_defaults_to_testnet(brief_file, monkeypatch, capsys):
+    """No --network means testnet; mainnet with an empty court manifest refuses before any chain read."""
     _quiet_dotenv(monkeypatch)
     monkeypatch.delenv("NVNM_NETWORK", raising=False)
     monkeypatch.delenv("NVNM_MANIFEST_PATH", raising=False)
 
+    seen = {}
+
+    def fake_find(_reader, _creator, _name):
+        return []
+
+    def fake_prepare(data, *, firm, case, agent_address, rpc_factory, chain_id, registry_id=None, **kwargs):
+        seen["chain_id"] = chain_id
+        raise RuntimeError("stop-after-resolve")
+
+    monkeypatch.setattr(cli, "find_receipt_registries", fake_find)
+    monkeypatch.setattr(cli, "prepare_anchor", fake_prepare)
+    try:
+        cli.main(["anchor", str(brief_file), "--firm", "Inveniam", "--case", "Mata v. Avianca", "--agent", "0x" + "ab" * 20])
+    except RuntimeError as exc:
+        assert str(exc) == "stop-after-resolve"
+    assert seen["chain_id"] == 787223
+
+    # Explicit --network mainnet still refuses while the mainnet court manifest is empty.
     def boom(*args, **kwargs):
         raise AssertionError("chain read")
 
     monkeypatch.setattr(cli, "prepare_anchor", boom)
     monkeypatch.setattr(cli, "find_receipt_registries", boom)
-    rc = cli.main(["anchor", str(brief_file), "--firm", "Inveniam", "--case", "Mata v. Avianca", "--agent", "0x" + "ab" * 20])
+    rc = cli.main(["anchor", str(brief_file), "--network", "mainnet", "--firm", "Inveniam", "--case", "Mata v. Avianca", "--agent", "0x" + "ab" * 20])
     assert rc == 2
     assert "court manifest is empty" in capsys.readouterr().err
 
