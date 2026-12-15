@@ -181,7 +181,7 @@ class ChainGateway:
 
     def all_registries(self, max_age: float = 60.0) -> list[dict]:
         """A cached full enumeration snapshot (v1.2.0 has no name filter, so
-        name/creator searches must enumerate — ~13 pages today). Serves the
+        name/creator searches must enumerate — ~26 pages today). Serves the
         legacy-name lookup fallback and the creator listing."""
         cached = self._enumeration_cache
         if cached and time.monotonic() - cached[0] < max_age:
@@ -192,7 +192,7 @@ class ChainGateway:
         while True:
             raw = rpc.eth_call(
                 pc.PRECOMPILE_ADDRESS,
-                pc.build_registries_query(offset=offset, limit=200),
+                pc.build_registries_query(offset=offset),
             )
             rows, _ = pc.decode_registries_result(raw)
             if not rows:
@@ -207,8 +207,6 @@ class ChainGateway:
                 for r in rows
             )
             offset += len(rows)
-            if len(rows) < 200:
-                break
         self._enumeration_cache = (time.monotonic(), out)
         return out
 

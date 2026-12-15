@@ -32,6 +32,7 @@ from nvnm_cite.chain.keccak import keccak_256
 
 PRECOMPILE_ADDRESS = "0x0000000000000000000000000000000000000A00"
 
+# The contract allows 200; why 100: DECISIONS 2026-11-25.
 DEFAULT_PAGE_LIMIT = 100
 
 

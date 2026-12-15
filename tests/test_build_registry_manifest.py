@@ -68,8 +68,9 @@ _REGISTRIES = _rpc(
 )
 _GOOD_RECORDS = _rpc(_page("records", [_record_row(_CITE)]))
 _EMPTY_RECORDS = _rpc(_page("records", []))
-# chain id, block, then the one registries page. The next reply is the first-page read.
-_SETUP = [_CHAIN, _BLOCK, _REGISTRIES]
+# chain id, block, the one registries page, then the empty page that ends the listing.
+# The next reply is the first-page read.
+_SETUP = [_CHAIN, _BLOCK, _REGISTRIES, _rpc(_page("registries", []))]
 
 
 class _Response:
@@ -109,6 +110,20 @@ def _run(monkeypatch, tmp_path, steps):
     rc = builder.main()
     path = tmp_path / "src" / "nvnm_cite" / "chain" / "registry_manifest_testnet.json"
     return rc, path
+
+
+def test_registry_listing_asks_for_the_default_page():
+    limits = []
+
+    class _Rpc:
+        def eth_call(self, to, data, block="latest"):
+            _, page = abi.decode_values(pc._FUNCTIONS["registries"]["inputs"], data[4:])
+            limits.append(page[2])
+            rows = [] if page[1] else [[82, "us-scotus", "", "nvnm1x", "2026-07-30", ""]]
+            return abi.encode_values(pc._FUNCTIONS["registries"]["outputs"], [rows, [b"", 0]])
+
+    assert [r.id for r in builder.enumerate_registries(_Rpc())] == [82]
+    assert limits == [pc.DEFAULT_PAGE_LIMIT, pc.DEFAULT_PAGE_LIMIT]
 
 
 def test_retries_transport_error_then_writes(monkeypatch, tmp_path, capsys):
