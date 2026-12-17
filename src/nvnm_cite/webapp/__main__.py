@@ -6,7 +6,7 @@ import argparse
 import signal
 from pathlib import Path
 
-from nvnm_cite.config import get_network, load_dotenv, network_choices
+from nvnm_cite.config import get_network, load_dotenv
 from nvnm_cite.webapp.server import build_server
 
 
@@ -14,13 +14,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="nvnm-cite web server")
     parser.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8787, help="port (default 8787)")
-    parser.add_argument(
-        "--network",
-        choices=network_choices(),
-        default=None,
-        help="which NVNM Chain network to serve against (default: mainnet, or NVNM_NETWORK)",
-    )
-    parser.add_argument("--rpc", default=None, help="EVM RPC URL (default: the selected network's)")
     parser.add_argument("--data-dir", default="data", help="directory holding corpus.sqlite / chain_index.sqlite")
     parser.add_argument(
         "--telemetry",
@@ -32,8 +25,8 @@ def main() -> None:
     args = parser.parse_args()
 
     load_dotenv()
-    network = get_network(args.network)
-    rpc_url = args.rpc or network.rpc_url()
+    network = get_network()
+    rpc_url = network.rpc_url()
     data_dir = Path(args.data_dir)
     telemetry_path = Path(args.telemetry) if args.telemetry else None
 

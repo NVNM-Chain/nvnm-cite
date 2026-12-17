@@ -11,10 +11,12 @@ import pytest
 
 import nvnm_cite.loader.bulk_load as bl
 from nvnm_cite.chain.rpc import RpcError
-from nvnm_cite.config import TESTNET, TESTNET_CHAIN_ID
 from nvnm_cite.loader.bulk_load import open_state, prepare, recover_submitted, run_load
 
 TEST_KEY = 0xA11CE  # throwaway scalar; never a funded key
+CHAIN_ID = 787223
+_FEE_TOKEN = "0x20C0000000000000000000000000000000000000"
+_FEE_DECIMALS = 6
 
 CORPUS_SCHEMA = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -120,7 +122,7 @@ class FakeRpc:
         self.balance_calls: list[tuple[str, bytes]] = []
 
     def chain_id(self) -> int:
-        return TESTNET_CHAIN_ID
+        return CHAIN_ID
 
     def get_transaction_count(self, _address: str, _tag: str = "pending") -> int:
         # Instant inclusion: latest == pending == base + everything sent.
@@ -144,7 +146,7 @@ class FakeRpc:
         return self.receipts.get(tx_hash)
 
     def eth_call(self, to: str, data: bytes, block: str = "latest") -> bytes:
-        if to.lower() == TESTNET.fee_token.lower() and data[:4] == bytes.fromhex("70a08231"):
+        if to.lower() == _FEE_TOKEN.lower() and data[:4] == bytes.fromhex("70a08231"):
             self.balance_calls.append((to, data))
             return self.balance.to_bytes(32, "big")
         raise AssertionError(f"unexpected eth_call to {to}")
@@ -181,8 +183,10 @@ def test_run_load_confirms_all_with_sequential_nonces(tmp_path: Path) -> None:
         db=db,
         rpc=rpc,
         key=TEST_KEY,
-        chain_id=TESTNET_CHAIN_ID,
+        chain_id=CHAIN_ID,
         registry_ids={"us-ca11": 738},
+        fee_token=_FEE_TOKEN,
+        fee_decimals=_FEE_DECIMALS,
         depth=5,
         log=lambda s: None,
     )
@@ -207,8 +211,10 @@ def test_run_load_max_records_probe_stops_cleanly(tmp_path: Path) -> None:
         db=db,
         rpc=FakeRpc(),
         key=TEST_KEY,
-        chain_id=TESTNET_CHAIN_ID,
+        chain_id=CHAIN_ID,
         registry_ids={"us-ca11": 738},
+        fee_token=_FEE_TOKEN,
+        fee_decimals=_FEE_DECIMALS,
         depth=5,
         log=lambda s: None,
         max_records=3,
@@ -261,15 +267,24 @@ def test_chain_has_key_treats_l1_revert_as_miss() -> None:
 def test_get_balance_reads_balance_of() -> None:
     rpc = FakeRpc(balance=1_500_000)
     address = "0x" + "ab" * 20
-    assert bl.get_balance(rpc, address, TESTNET.fee_token) == 1_500_000
+    assert bl.get_balance(rpc, address, _FEE_TOKEN) == 1_500_000
     to, data = rpc.balance_calls[0]
-    assert to == TESTNET.fee_token
+    assert to == _FEE_TOKEN
     assert data == bytes.fromhex("70a08231") + bytes(12) + bytes.fromhex("ab" * 20)
 
 
 def test_fee_base_units_ceils_the_devnet_probe() -> None:
     # 3,340,317 gas at 0.6 gwei: 3_340_317 * 600_000_000 / 10**12 = 2004.1902.
     assert bl.fee_base_units(3_340_317, 600_000_000) == 2005
+
+
+def test_fee_base_units_stays_integral_across_decimal_bounds() -> None:
+    # decimals 0: divisor 10**18, so 1 wei of gas rounds up to 1 base unit.
+    assert bl.fee_base_units(1, 1, decimals=0) == 1
+    # decimals 18: divisor 1, so the product is exact.
+    assert bl.fee_base_units(2, 3, decimals=18) == 6
+    # decimals 20: 10**(20-18) = 100.
+    assert bl.fee_base_units(2, 3, decimals=20) == 600
 
 
 # Seeded rows 0-9 share one payload: uri 22 + canonical 12 + cite-canonical-v1 17
@@ -288,8 +303,10 @@ def test_run_load_halts_when_inflight_fees_exceed_balance(tmp_path: Path) -> Non
         db=db,
         rpc=rpc,
         key=TEST_KEY,
-        chain_id=TESTNET_CHAIN_ID,
+        chain_id=CHAIN_ID,
         registry_ids={"us-ca11": 738},
+        fee_token=_FEE_TOKEN,
+        fee_decimals=_FEE_DECIMALS,
         depth=10,
         log=lambda s: None,
     )
@@ -307,8 +324,10 @@ def test_run_load_confirms_when_balance_equals_fees(tmp_path: Path) -> None:
         db=db,
         rpc=FakeRpc(balance=_ROW_FEE * 4),
         key=TEST_KEY,
-        chain_id=TESTNET_CHAIN_ID,
+        chain_id=CHAIN_ID,
         registry_ids={"us-ca11": 738},
+        fee_token=_FEE_TOKEN,
+        fee_decimals=_FEE_DECIMALS,
         depth=4,
         log=lambda s: None,
     )

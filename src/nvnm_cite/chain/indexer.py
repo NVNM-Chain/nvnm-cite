@@ -27,7 +27,7 @@ Measured precompile behavior this module is built around (DECISIONS
 
 Run:  uv run python -m nvnm_cite.chain.indexer sync --registries us-scotus,us-ca11
       uv run python -m nvnm_cite.chain.indexer rebuild-index --registries us-scotus
-      (names resolve through the pinned manifest for --network; bare numeric
+      (names resolve through the pinned manifest for NVNM_NETWORK; bare numeric
       ids are accepted as-is)
 """
 
@@ -243,14 +243,12 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="comma-separated registry names (resolved via the pinned manifest) or numeric ids",
     )
-    from nvnm_cite.config import get_network, load_dotenv, network_choices
+    from nvnm_cite.config import get_network, load_dotenv
 
-    parser.add_argument("--network", choices=network_choices(), default=None)
-    parser.add_argument("--rpc", default=None, help="RPC URL (default: the network's)")
     args = parser.parse_args(argv)
 
     load_dotenv()
-    network = get_network(args.network)
+    network = get_network()
     from nvnm_cite.chain.registrymap import load_manifest
 
     manifest = load_manifest(network.key)
@@ -260,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
     # ~113k/260k rows). Opt into aggressive transport retry; the sync is
     # resumable, so worst case we re-page from the last committed offset.
     rpc = EvmRpc(
-        args.rpc or network.rpc_url(),
+        network.rpc_url(),
         max_attempts=8,
         backoff_base=1.0,
         backoff_cap=30.0,

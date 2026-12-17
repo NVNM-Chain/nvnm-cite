@@ -9,7 +9,6 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-from nvnm_cite import config
 from nvnm_cite.chain import abi
 from nvnm_cite.chain import precompile as pc
 from nvnm_cite.chain import rpc as rpc_module
@@ -58,12 +57,14 @@ def _record_row(record: pc.Record) -> list:
     ]
 
 
-_CHAIN = _rpc(hex(config.TESTNET.chain_id))
+_CREATOR = "nvnm14a3em3mr9mvta9ccgk80wn0dxgzt5lkt2r8trx"
+
+_CHAIN = _rpc(hex(787223))
 _BLOCK = _rpc("0x10")
 _REGISTRIES = _rpc(
     _page(
         "registries",
-        [[82, "us-scotus", "", config.TESTNET.creator, "2026-07-30", ""]],
+        [[82, "us-scotus", "", _CREATOR, "2026-07-30", ""]],
     )
 )
 _GOOD_RECORDS = _rpc(_page("records", [_record_row(_CITE)]))
@@ -89,11 +90,13 @@ class _Response:
 def _run(monkeypatch, tmp_path, steps):
     monkeypatch.setattr(builder, "REPO", tmp_path)
     monkeypatch.setattr(builder, "court_names", lambda: {"us-scotus"})
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["build_registry_manifest.py", "--network", "testnet", "--rpc", "http://node.test"],
-    )
+    monkeypatch.setenv("NVNM_NETWORK", "testnet")
+    monkeypatch.setenv("NVNM_CHAIN_ID", "787223")
+    monkeypatch.setenv("NVNM_RPC_URL", "http://node.test")
+    monkeypatch.setenv("NVNM_EXPLORER", "https://scan.example")
+    monkeypatch.setenv("NVNM_GAS_TOKEN", "nUSD")
+    monkeypatch.setenv("NVNM_COURT_CREATOR", _CREATOR)
+    monkeypatch.setattr(sys, "argv", ["build_registry_manifest.py"])
     (tmp_path / "src" / "nvnm_cite" / "chain").mkdir(parents=True)
     calls = {"n": 0}
 
@@ -119,6 +122,7 @@ def test_retries_transport_error_then_writes(monkeypatch, tmp_path, capsys):
     assert "transient IncompleteRead on eth_chainId (attempt 1); retrying" in out
     written = json.loads(path.read_text())
     assert written["registries"] == {"us-scotus": {"id": 82}}
+    assert written["creator"] == _CREATOR
 
 
 def test_empty_first_record_marks_and_writes(monkeypatch, tmp_path, capsys):
@@ -137,3 +141,55 @@ def test_bad_citation_shape_refuses_to_write(monkeypatch, tmp_path, capsys):
     assert rc == 1
     assert "checksumAlgo" in err
     assert not path.exists()
+
+
+def test_main_requires_court_creator(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(builder, "REPO", tmp_path)
+    monkeypatch.delenv("NVNM_COURT_CREATOR", raising=False)
+    monkeypatch.setenv("NVNM_NETWORK", "testnet")
+    monkeypatch.setenv("NVNM_CHAIN_ID", "787223")
+    monkeypatch.setenv("NVNM_RPC_URL", "http://node.test")
+    monkeypatch.setenv("NVNM_EXPLORER", "https://scan.example")
+    monkeypatch.setenv("NVNM_GAS_TOKEN", "nUSD")
+    monkeypatch.setattr(sys, "argv", ["build_registry_manifest.py"])
+    assert builder.main() == 1
+    assert "NVNM_COURT_CREATOR is not set" in capsys.readouterr().err
+
+
+def test_court_names_fallback_ignores_active_chain_id(monkeypatch, tmp_path):
+    monkeypatch.setattr(builder, "EXPORT_REGISTRIES", tmp_path / "missing.json")
+    monkeypatch.setenv("NVNM_CHAIN_ID", "7872")
+    names = builder.court_names()
+    assert "us-scotus" in names
+    assert len(names) >= 2114
+
+
+def test_main_loads_dotenv_before_resolving_network(monkeypatch, tmp_path):
+    (tmp_path / ".env").write_text(
+        "NVNM_CHAIN_ID=787223\n"
+        "NVNM_RPC_URL=https://rpc.example\n"
+        "NVNM_EXPLORER=https://scan.example\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    for name in ("NVNM_CHAIN_ID", "NVNM_RPC_URL", "NVNM_EXPLORER"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(builder, "REPO", tmp_path)
+    monkeypatch.setattr(builder, "court_names", lambda: {"us-scotus"})
+    monkeypatch.setenv("NVNM_NETWORK", "testnet")
+    monkeypatch.setenv("NVNM_GAS_TOKEN", "nUSD")
+    monkeypatch.setenv("NVNM_COURT_CREATOR", _CREATOR)
+    monkeypatch.setattr(sys, "argv", ["build_registry_manifest.py"])
+    (tmp_path / "src" / "nvnm_cite" / "chain").mkdir(parents=True)
+    steps = [*_SETUP, _GOOD_RECORDS]
+    calls = {"n": 0}
+
+    def fake_urlopen(_request, timeout=None):
+        step = steps[calls["n"]]
+        calls["n"] += 1
+        return _Response(step)
+
+    monkeypatch.setattr(rpc_module.urllib.request, "urlopen", fake_urlopen)
+    rc = builder.main()
+    assert rc == 0
+    assert (tmp_path / "src" / "nvnm_cite" / "chain" / "registry_manifest_testnet.json").exists()

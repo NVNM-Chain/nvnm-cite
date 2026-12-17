@@ -85,6 +85,7 @@ class Services:
             raise RuntimeError(
                 f"manifest chain_id {manifest.chain_id} != network {network.chain_id}"
             )
+        require_live_chain(rpc_url, network.chain_id)
         # Receipt prepare/lookup + tx polling go through this gateway; a moderate
         # timeout keeps a slow RPC from freezing the anchor flow.
         gateway = ChainGateway(lambda: EvmRpc(rpc_url, timeout=INTERACTIVE_RPC_TIMEOUT))
@@ -116,7 +117,7 @@ class Services:
 class Handler(BaseHTTPRequestHandler):
     services: Services  # injected by build_server
     protocol_version = "HTTP/1.1"
-    server_version = "nvnm-cite-web/1.0.1"
+    server_version = "nvnm-cite-web/1.1.0"
 
     # --- plumbing ---
 
@@ -265,6 +266,20 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             traceback.print_exc()
             self._send_error_json("internal error", 500)
+
+
+def require_live_chain(rpc_url: str, expected_chain_id: int) -> None:
+    """Refuse to serve until ``eth_chainId`` matches ``NVNM_CHAIN_ID``.
+
+    A later ``/api/status`` probe can still report the RPC down. This check
+    only gates process start.
+    """
+    try:
+        live = EvmRpc(rpc_url, timeout=STATUS_RPC_TIMEOUT).chain_id()
+    except (RpcError, OSError, TimeoutError) as err:
+        raise RuntimeError(f"RPC unreachable at startup ({rpc_url}): {err}") from err
+    if live != expected_chain_id:
+        raise RuntimeError(f"RPC chain id {live} != NVNM_CHAIN_ID {expected_chain_id}")
 
 
 def build_server(

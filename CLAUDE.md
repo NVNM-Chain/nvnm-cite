@@ -16,22 +16,20 @@ What this is NOT: it never asserts a case supports a proposition, and it never a
 
 ## Chain constants
 
-Network identity is a profile in `src/nvnm_cite/networks/`. Testnet and devnet pin chain id, RPC, explorer, and network name in the JSON. Mainnet leaves those four empty; `NVNM_MAINNET_CHAIN_ID`, `NVNM_MAINNET_RPC`, `NVNM_MAINNET_EXPLORER`, and `NVNM_MAINNET_NETWORK_NAME` fill them when set, and the process still starts when they are unset. An env var does not replace a value the JSON already has. `rpc_url()` still prefers the profile's RPC env for the server's call. `get_network()` resolves an explicit argument, then `NVNM_NETWORK`, then mainnet. One process uses that profile for reads and writes. Adding a network is a new profile JSON plus `src/nvnm_cite/chain/registry_manifest_<key>.json`, built by `scripts/build_registry_manifest.py` (it resolves the profile before that manifest exists). A manifest that lists registries must agree with the profile on network key and `chain_id`, or load fails. An empty manifest does not pin a chain id. `NVNM_MANIFEST_PATH` is read only when the packaged manifest lists no registries. Signing reads only the env var named by the profile's `key_env` (`NVNM_MAINNET_KEY` for mainnet). Never print keys.
+Every process requires `NVNM_NETWORK` (selects `src/nvnm_cite/chain/registry_manifest_<key>.json`), `NVNM_CHAIN_ID`, `NVNM_RPC_URL`, `NVNM_EXPLORER`, and `NVNM_GAS_TOKEN`. `label` is `NVNM Chain <key>`. The process refuses to start if any of these is missing or invalid, if a populated manifest's `chain_id` disagrees with `NVNM_CHAIN_ID`, or, for the web server, if a live `eth_chainId` fails or disagrees. `GET /api/status` returns HTTP 200 when a later probe fails. `get_network()` reads `NVNM_NETWORK`. One process uses that configuration for reads and writes. `NVNM_RPC_URL` is both the server RPC and the wallet `public_rpc`. Adding a network is a new `src/nvnm_cite/chain/registry_manifest_<key>.json` (populated by `scripts/build_registry_manifest.py`). A manifest that lists registries must agree with `NVNM_CHAIN_ID` and the network key, or load fails. An empty manifest does not pin a chain id. The manifest file's `creator` is the runtime court creator. `NVNM_COURT_CREATOR` is read only by `scripts/build_registry_manifest.py`. `NVNM_MANIFEST_PATH` is read only when the packaged manifest lists no registries. Loaders that read a spendable balance also require `NVNM_FEE_TOKEN` (`0x` plus 40 hex characters) and `NVNM_FEE_TOKEN_DECIMALS` (a non-negative integer); the web server does not read them. Signing reads `NVNM_PRIVATE_KEY` and is not called by the web server. Never print keys.
 
-| Item | testnet (`NVNM_NETWORK=testnet`) | devnet (`--network devnet` or `NVNM_NETWORK=devnet`) |
-|---|---|---|
-| EVM chain ID | 787223 | 787222 |
-| Network name (`network_name`) | nvnm-next-testnet-1 | nvnm-next-devnet-1 |
-| EVM RPC | https://rpc.nvnm.testnet.nvnmchain.io | https://rpc.nvnm.canary.mantrachain.dev |
-| RPC override env | `NVNM_TESTNET_RPC` | `NVNM_DEVNET_RPC` |
-| Signing key env | `NVNM_TESTNET_KEY` | `NVNM_DEVNET_KEY` |
-| Explorer | https://explorer.nvnm.testnet.nvnmchain.io | https://explorer.nvnm.canary.mantrachain.dev |
-| Gas token | nUSD | nUSD |
-| Fee token | `0x20C0000000000000000000000000000000000000` (6 decimals) | same |
+| Item | mainnet (`NVNM_NETWORK=mainnet`) | testnet (`NVNM_NETWORK=testnet`) | devnet (`NVNM_NETWORK=devnet`) |
+|---|---|---|---|
+| EVM chain ID | 7872 | 787223 | 787222 |
+| EVM RPC | https://rpc.nvnm.mainnet.nvnmchain.io | https://rpc.nvnm.testnet.nvnmchain.io | https://rpc.nvnm.canary.mantrachain.dev |
+| Signing key env | `NVNM_PRIVATE_KEY` | same | same |
+| Explorer | https://scan.nvnm.mainnet.nvnmchain.io | https://scan.nvnm.testnet.nvnmchain.io | https://explorer.nvnm.canary.mantrachain.dev |
+| Gas token (`NVNM_GAS_TOKEN`) | nUSD | nUSD | nUSD |
+| Fee token (`NVNM_FEE_TOKEN`, loaders) | `0x20C0000000000000000000000000000000000000` (`NVNM_FEE_TOKEN_DECIMALS=6`) | same | same |
 
-Profile values are copied from the previous in-code constants (docs.nvnmchain.io "Network Details", checked against `eth_chainId` 2026-11-10). A profile's RPC override env replaces `rpc_default`.
+Operators set the env vars from the table above (`eth_chainId` checked 2026-12-04; `https://scan.nvnm.mainnet.nvnmchain.io` redirects to `https://nvnmscan.io/`). The mainnet court manifest is empty. Gas token and fee token are env values. The court creator in a running process is the manifest file's `creator`.
 
-Protocol, shared by every profile. A network that moves any of these is a client change, not a new profile file:
+Protocol, shared by every network. A network that moves any of these is a client change:
 
 - **Anchoring v1.2.0:** registry names are not unique. Every read and write keys on the numeric registryId. Selectors: `records(uint64,string,uint64,uint64,Page)`=`c7be5e37`, `registries(uint64,Page)`=`17bd3e65`, `addRecord`=`64d25295`, `addRegistry`=`318b38b1`, `grantRole`=`b8fdd1a7`, `revokeRole`=`acd58bc7`, `updateRecordStatus`=`97b40c25`. Module doc: github.com/NVNM-Chain/nvnmchain v1.2.0 `x/anchoring/readme.md`.
 - Anchor precompile: `0x0000000000000000000000000000000000000A00`. Vendored ABI (functions and the five events): `src/nvnm_cite/chain/anchoring.json`.
@@ -39,7 +37,7 @@ Protocol, shared by every profile. A network that moves any of these is a client
 - `records(registry_id, checksum, recordId, index, pagination)` is the keyed existence read. An explicit `index` returns that version. A keyed read returns the latest version only, and the latest `index` is the version count.
 - The precompile emits AddRegistry, AddRecord, UpdateRecordStatus, GrantRole, RevokeRole. Only `caller` is indexed. AddRegistry data is (registryId, name), recovered by `precompile.decode_add_registry_log`. AddRecord data is (registryId, recordId, index, checksum), recovered by `precompile.decode_add_record_log`. eth_getLogs is capped at 10,000 blocks. Reads (`eth_call`) produce no logs.
 - A keyed miss reverts with `record does not exist` (also `records()` on a missing registry) or `registry does not exist` (`registries()`). `precompile.is_keyed_miss` matches those strings. An empty page is not a miss. The ABI decoder replaces non-UTF-8 registry bytes instead of raising. Field caps: checksum <= 64 B, uri <= 2048 B, metadata <= 2048 B. uri, checksumAlgo, and metadata must be non-empty, and `{}` counts as empty. Writes are deny-by-default (creator = admin; grantRole adds editors, revokeRole removes them). `status` is a free-form string. updateRecordStatus writes status only, in place, and is reversible. Duplicates create versions. Pagination is offset-based, 200 rows per page. nextKey and countTotal are unreliable. The public RPC serves archive state.
-- Writers send at `eth_gasPrice`. The loader's spendable balance is the profile's fee token (`balanceOf`). The gas-limit curve in `loader/bulk_load.py` is measured for the shipped profiles; remeasure it before a bulk load on a network with a different gas schedule.
+- Writers send at `eth_gasPrice`. The loader's spendable balance is `NVNM_FEE_TOKEN` (`balanceOf`). The gas-limit curve in `loader/bulk_load.py` is measured for the current L1 networks; remeasure it before a bulk load on a network with a different gas schedule.
 - The NVNM Chain MCP server's `anchor_get_registries` / `anchor_get_registry` tools speak the pre-v1.2.0 read ABI. Until that is fixed, read with `precompile.build_*` / `decode_*` or the LCD.
 
 ## Record schema (LOCKED v1 at task 1.5, 2026-06-11; full text in docs/record-schema.md)

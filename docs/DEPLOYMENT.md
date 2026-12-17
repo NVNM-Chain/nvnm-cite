@@ -17,14 +17,20 @@ database, a volume, a secret, or a backup.
   commit. Put `[skip tag]` in the merge commit to skip it. Platforms: `linux/amd64` and `linux/arm64`.
 - Before anything is pushed, CI runs the full test suite and a container
   smoke test: the image must boot, serve `/`, and report a reachable
-  RPC, a chain id matching the selected profile, full manifest coverage, and telemetry off.
+  RPC, a chain id matching `NVNM_CHAIN_ID`, full manifest coverage, and telemetry off.
 - The GHCR package is linked to this public repo and is publicly pullable
   (verified 2026-08-04): no registry credentials are needed to pull.
 
 Local run, no Kubernetes needed:
 
 ```bash
-docker run --rm -p 8787:8787 ghcr.io/nvnm-chain/nvnm-cite:latest
+docker run --rm -p 8787:8787 \
+  -e NVNM_NETWORK=testnet \
+  -e NVNM_CHAIN_ID=787223 \
+  -e NVNM_RPC_URL=https://rpc.nvnm.testnet.nvnmchain.io \
+  -e NVNM_EXPLORER=https://scan.nvnm.testnet.nvnmchain.io \
+  -e NVNM_GAS_TOKEN=nUSD \
+  ghcr.io/nvnm-chain/nvnm-cite:latest
 ```
 
 ## Runtime shape
@@ -37,8 +43,7 @@ docker run --rm -p 8787:8787 ghcr.io/nvnm-chain/nvnm-cite:latest
 - **No secrets.** The server never holds keys and never signs anything; the
   one write path (recording a filing receipt) is signed in the user's own
   browser wallet, with the user's own gas. Never mount a `.env` into it.
-- Only runtime dependency: the RPC of the selected network. The image default
-  is mainnet. Chain reads are free.
+- Only runtime dependency: the RPC named by `NVNM_RPC_URL`. The process does not start if that RPC is unreachable or its `eth_chainId` is not `NVNM_CHAIN_ID`. Chain reads are free.
 - Runs as non-root (uid 10001) and handles SIGTERM with a clean shutdown.
   `readOnlyRootFilesystem` is fine; if enabled, mount an emptyDir at `/tmp`
   (PDF parsing may use it).
@@ -48,36 +53,38 @@ docker run --rm -p 8787:8787 ghcr.io/nvnm-chain/nvnm-cite:latest
 
 ## Configuration
 
-The image defaults to mainnet. Set `NVNM_NETWORK` explicitly in the
-production deploy; a value with no profile stops the app at boot.
-`NVNM_NETWORK=testnet` selects the published testnet. Unset, the process
-boots on mainnet before that chain's id and RPC exist.
+The process does not start until `NVNM_NETWORK`, `NVNM_CHAIN_ID`, `NVNM_RPC_URL`, `NVNM_EXPLORER`, and `NVNM_GAS_TOKEN` are set and a live `eth_chainId` matches `NVNM_CHAIN_ID`. An unknown network stops the app at boot. `NVNM_RPC_URL` is the server RPC and the URL given to browser wallets.
 
-| Variable | Default | Notes |
+| Variable | Required | Notes |
 |---|---|---|
-| `NVNM_NETWORK` | `mainnet` | `testnet` or `devnet` selects a published profile. One process serves one network. `mainnet` starts with no chain id and an empty court manifest. |
-| `NVNM_TESTNET_RPC` / `NVNM_DEVNET_RPC` | the profile's `rpc_default` | RPC URL override for that profile. |
-| `NVNM_MAINNET_CHAIN_ID` | unset | Decimal chain id. Required before a mainnet manifest that lists registries will load, and before any receipt is built. A receipt is also refused while the court manifest lists no registries. |
-| `NVNM_MAINNET_RPC` | unset | Mainnet RPC. Unset, `/api/status` stays HTTP 200 and reports the RPC down. |
-| `NVNM_MAINNET_EXPLORER` | unset | Block explorer URL the wallet and status page use. |
-| `NVNM_MAINNET_NETWORK_NAME` | unset | Chain name recorded on the profile (`network_name`). |
-| `NVNM_MAINNET_KEY` | unset | Signing key for writer processes. Do not set it on the web image. |
-| `NVNM_MANIFEST_PATH` | packaged manifest | Read only when that file lists no registries. Ignored once it lists them. `nvnm-cite manifest-verify` exits 2 while the effective manifest is empty. |
+| `NVNM_NETWORK` | yes | `testnet`, `mainnet`, or `devnet`. Selects the pinned court manifest. One process serves one network. |
+| `NVNM_CHAIN_ID` | yes | Positive decimal chain id. A populated court manifest must name the same id. Live values checked 2026-12-04: mainnet `7872`, testnet `787223`, devnet `787222`. |
+| `NVNM_RPC_URL` | yes | `http` or `https` URL for server calls and wallet `public_rpc`. |
+| `NVNM_EXPLORER` | yes | `http` or `https` block explorer URL. |
+| `NVNM_GAS_TOKEN` | yes | Gas-token symbol returned by `/api/status`. Current networks use `nUSD`. |
+| `NVNM_COURT_CREATOR` | builder only | Whose court registries `scripts/build_registry_manifest.py` pins. The web server, CLI, and loaders do not read it. `/api/status` returns the creator stored in the manifest file. |
+| `NVNM_FEE_TOKEN` | loaders only | `0x` plus 40 hex characters. ERC-20 balance `bulk_load` and `update --submit` check. The web image does not read it. |
+| `NVNM_FEE_TOKEN_DECIMALS` | loaders only | Non-negative integer. Current networks use `6`. The web image does not read it. |
+| `NVNM_PRIVATE_KEY` | writers only | Signing key for the active process. Do not set it on the web image. `nvnm-cite anchor`, `bulk_load run`, online `bulk_load status`, and `update --submit` read it. |
+| `NVNM_MANIFEST_PATH` | no | Read only when the packaged manifest lists no registries. Ignored once it lists them. `nvnm-cite manifest-verify` exits 2 while the effective manifest is empty. |
 
 Telemetry (aggregate by-citation lookup counts) is **off** because the image
 CMD passes no `--telemetry` flag. Leave it off; turning it on is a product
 decision, not an ops setting.
 
-A second hostname can run the same image with `NVNM_NETWORK=devnet` or `NVNM_NETWORK=mainnet`. Reads are free. Set `NVNM_NETWORK` in the deploy that rolls the image so the target is explicit.
+A second hostname can run the same image with a different `NVNM_NETWORK` and the identity variables for that chain. Reads are free. Set them in the deploy that rolls the image.
 
 ## Health and monitoring
 
 - `GET /api/status` is the health check. It returns **HTTP 200 whenever the
   process is healthy**; chain health is reported in the JSON body (cached
   10 s, probed with a 4 s RPC timeout so it fails fast instead of hanging).
+  Startup is stricter: the process exits if `eth_chainId` fails or disagrees
+  with `NVNM_CHAIN_ID`. A pod that is already running keeps serving HTTP 200
+  when a later probe fails.
 - **The alert that matters is RPC reachability**:
   `.chain.rpc_ok == false` (RPC unreachable) or
-  `.chain.chain_id_ok == false` (RPC chain id is not the selected profile's).
+  `.chain.chain_id_ok == false` (RPC chain id is not `NVNM_CHAIN_ID`).
 - `.registries["us-scotus"].name_matches_manifest == true` is a live
   integrity check of the pinned registry manifest; false means the chain and
   the app's trust anchor disagree and is alert-worthy.

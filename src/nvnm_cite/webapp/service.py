@@ -61,7 +61,7 @@ from nvnm_cite.verifier.extract import ExtractError, extract_text
 from nvnm_cite.verifier.resolver import Resolver
 from nvnm_cite.webapp.localindex import LocalIndex
 
-WEBAPP_VERSION = "1.0.1"
+WEBAPP_VERSION = "1.1.0"
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
@@ -373,8 +373,6 @@ class ReceiptService:
                 "name the filer/firm and the case/matter — together they name the "
                 "per-case receipt registry your wallet will own"
             )
-        if self.network.chain_id is None:
-            raise WebAppError(f"{self.network.profile_env('CHAIN_ID')} is not set")
         if not self.registry_ids:
             raise WebAppError("court manifest is empty; refusing to anchor")
 
@@ -787,40 +785,34 @@ class StatusService:
         chain: dict[str, Any] = {"rpc_ok": False}
         registries: dict[str, Any] = {}
         gas_price_gwei: float | None = None
-        rpc = self.rpc_url or self.network.rpc_default
-        if not rpc:
-            chain["error"] = f"{self.network.rpc_env} is not set"
-        else:
-            try:
-                chain = {
-                    "rpc_ok": True,
-                    "chain_id": self.gateway.chain_id(),
-                    "expected_chain_id": self.network.chain_id,
-                    "head_block": self.gateway.head_block(),
-                }
-                chain["chain_id_ok"] = (
-                    self.network.chain_id is not None
-                    and chain["chain_id"] == self.network.chain_id
+        rpc = self.rpc_url or self.network.rpc_url()
+        try:
+            chain = {
+                "rpc_ok": True,
+                "chain_id": self.gateway.chain_id(),
+                "expected_chain_id": self.network.chain_id,
+                "head_block": self.gateway.head_block(),
+            }
+            chain["chain_id_ok"] = chain["chain_id"] == self.network.chain_id
+            gas_price_gwei = round(self.gateway.gas_price() / 1e9, 3)
+            # Sentinel probes only — coverage counts come from the manifest.
+            for name in self.SENTINELS:
+                rid = self.manifest.registry_id(name)
+                if rid is None:
+                    continue
+                reg = self.gateway.registry(rid)
+                registries[name] = (
+                    {
+                        "exists": True,
+                        "id": reg["id"],
+                        "created_at": reg["created_at"],
+                        "name_matches_manifest": reg["name"] == name,
+                    }
+                    if reg
+                    else {"exists": False, "id": rid}
                 )
-                gas_price_gwei = round(self.gateway.gas_price() / 1e9, 3)
-                # Sentinel probes only — coverage counts come from the manifest.
-                for name in self.SENTINELS:
-                    rid = self.manifest.registry_id(name)
-                    if rid is None:
-                        continue
-                    reg = self.gateway.registry(rid)
-                    registries[name] = (
-                        {
-                            "exists": True,
-                            "id": reg["id"],
-                            "created_at": reg["created_at"],
-                            "name_matches_manifest": reg["name"] == name,
-                        }
-                        if reg
-                        else {"exists": False, "id": rid}
-                    )
-            except (RpcError, OSError, TimeoutError) as err:
-                chain["error"] = str(err)
+        except (RpcError, OSError, TimeoutError) as err:
+            chain["error"] = str(err)
         chain_id = self.network.chain_id
         result = {
             "app": {
@@ -832,10 +824,9 @@ class StatusService:
                 "key": self.network.key,
                 "label": self.network.label,
                 "chain_id": chain_id,
-                "chain_id_hex": None if chain_id is None else hex(chain_id),
-                "network_name": self.network.network_name,
-                "rpc_urls": [self.rpc_url or self.network.rpc_default],
-                "public_rpc": self.network.rpc_default,
+                "chain_id_hex": hex(chain_id),
+                "rpc_urls": [rpc],
+                "public_rpc": self.network.rpc_url(),
                 "explorer": self.network.explorer,
                 "gas_token": {
                     "name": self.network.gas_token,

@@ -20,7 +20,8 @@ ADMIN = "nvnm14a3em3mr9mvta9ccgk80wn0dxgzt5lkt2r8trx"
     "network, chain_id",
     [("testnet", 787223), ("devnet", 787222)],
 )
-def test_manifest_pins_its_own_chain(network, chain_id):
+def test_manifest_pins_its_own_chain(monkeypatch, network, chain_id):
+    monkeypatch.setenv("NVNM_CHAIN_ID", str(chain_id))
     m = load_manifest(network)
     assert m.network == network
     assert m.chain_id == chain_id

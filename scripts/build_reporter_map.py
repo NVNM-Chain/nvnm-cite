@@ -54,7 +54,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from reporters_db import REPORTERS
 
-from nvnm_cite.chain.registrymap import load_manifest
+from nvnm_cite.chain.registrymap import _load_pinned
 
 REPO = Path(__file__).resolve().parent.parent
 EXPORT = REPO / "data" / "mainnet-full-export"
@@ -197,7 +197,7 @@ def scan_corpus() -> dict[str, Counter]:
 
 
 def main() -> int:
-    manifest = load_manifest("testnet")
+    manifest = _load_pinned("testnet")
     manifest_names = set(manifest.all_registries())
     ed_regs = scan_corpus()
 
